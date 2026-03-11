@@ -1,0 +1,46 @@
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Test and coverage artifacts
+.pytest_cache/
+.coverage
+.coverage.*
+htmlcov/
+.mypy_cache/
+
+# Environment and local overrides
+.env
+.env.*
+
+# IDE/editor
+.vscode/
+.idea/
+
+# Runtime logs
+*.log
+outputs/logs/
+
+# Local runtime database files
+database/*.db
+database/*.sqlite
+database/*.sqlite3
+
+# Generated exports/reports/receipts/invoices
+outputs/exports/
+outputs/invoices/
+outputs/receipts/
+outputs/reports/
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+agents.md

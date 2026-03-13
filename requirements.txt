@@ -1,2 +1,5 @@
 PySide6
 SQLAlchemy
+PyMySQL
+python-dotenv
+bcrypt

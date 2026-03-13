@@ -1,0 +1,75 @@
+PAMS Installation Guide
+
+Overview
+This guide explains how to install and prepare the Paragon Apartment Management System (PAMS) for local development and testing.
+
+Prerequisites
+1. Windows, Linux, or macOS terminal access.
+2. Python 3.13.
+3. pip (usually included with Python).
+4. MySQL Server 8.0+ with MySQL Workbench installed and running.
+
+Install Steps
+1. Open a terminal in the project root folder.
+2. (Recommended) Create and activate a virtual environment.
+	- Windows (PowerShell):
+	  python -m venv .venv
+	  .\.venv\Scripts\Activate.ps1
+3. Install dependencies:
+	pip install -r requirements.txt
+4. Set up your MySQL database.
+	a. Open MySQL Workbench and connect to your local MySQL server.
+	b. Run bootstrap to create database tables and seed baseline records:
+	   python scripts/seed_mock_data.py
+5. Configure your database credentials.
+	a. Copy env.example to .env in the project root:
+	   copy env.example .env          (Windows)
+	   cp env.example .env            (Linux/macOS)
+	b. Edit .env and fill in your MySQL Workbench credentials:
+	   DB_USER=root
+	   DB_PASSWORD=your_password_here
+	   DB_HOST=localhost
+	   DB_PORT=3306
+	   DB_NAME=pams
+
+Current Runtime Dependencies
+1. PySide6 (desktop GUI)
+2. SQLAlchemy (database engine/session support)
+3. PyMySQL (pure-Python MySQL driver — no C extension required)
+4. python-dotenv (loads .env credentials at startup)
+5. bcrypt (password hashing)
+
+Verify Installation
+Run these commands from the project root:
+1. python -c "import PySide6; print('PySide6 OK')"
+2. python -c "import sqlalchemy; print('SQLAlchemy OK')"
+3. python -c "import pymysql; print('PyMySQL OK')"
+4. python -c "import dotenv; print('python-dotenv OK')"
+5. python -c "import bcrypt; print('bcrypt OK')"
+6. python scripts/seed_mock_data.py
+
+Expected Local Artifacts After First Run
+1. outputs/logs/app.log
+
+Troubleshooting
+1. Error: ModuleNotFoundError: No module named PySide6
+	- Fix: pip install PySide6
+2. Error: ModuleNotFoundError: No module named sqlalchemy
+	- Fix: pip install SQLAlchemy
+3. Error: ModuleNotFoundError: No module named pymysql
+	- Fix: pip install PyMySQL
+4. Error: Can't connect to MySQL server on 'localhost'
+	- Fix: Ensure MySQL Server is running. In MySQL Workbench, check the connection under Database > Manage Connections.
+5. Error: Access denied for user 'root'
+	- Fix: Verify DB_USER and DB_PASSWORD in your .env file match MySQL Workbench credentials.
+6. Error: Unknown database 'pams'
+	- Fix: Run python scripts/seed_mock_data.py to auto-create the configured database and tables.
+7. Permission issues writing log files
+	- Fix: Run the terminal with permissions to write under outputs/logs/.
+
+Documentation Maintenance Rule
+Update this file whenever installation-affecting code changes, including:
+1. New dependency added/removed.
+2. Python version requirement changed.
+3. New environment variable required.
+4. New setup command introduced.

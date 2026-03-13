@@ -1,0 +1,34 @@
+PAMS Demo Accounts
+
+These accounts are created by running:
+python scripts/seed_mock_data.py
+
+Default Passwords
+1. admin uses ADMIN_PASSWORD from .env (fallback: Admin@123)
+2. frontdesk/finance/maintenance/manager use DEMO_USER_PASSWORD from .env (fallback: Pass@123)
+
+Accounts
+1. Role: admin
+	Username: admin
+	Email: admin@paragon.local
+	Expected access: all screens
+
+2. Role: front-desk
+	Username: frontdesk
+	Email: frontdesk@paragon.local
+	Expected access: Dashboard, Tenants, Apartments, Leases, Complaints
+
+3. Role: finance
+	Username: finance
+	Email: finance@paragon.local
+	Expected access: Dashboard, Payments, Reports
+
+4. Role: maintenance
+	Username: maintenance
+	Email: maintenance@paragon.local
+	Expected access: Dashboard, Apartments, Maintenance
+
+5. Role: manager
+	Username: manager
+	Email: manager@paragon.local
+	Expected access: Dashboard, Tenants, Apartments, Leases, Payments, Maintenance, Complaints, Reports

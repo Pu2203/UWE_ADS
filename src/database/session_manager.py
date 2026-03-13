@@ -14,24 +14,24 @@ _SessionFactory = create_session_factory(_engine)
 
 # Simple helper function to get the engine instance
 def get_engine():
-	return _engine
+    return _engine
 
 # Provide a transactional scope around a series of operations.
 @contextmanager
 def get_session() -> Generator[Session, None, None]:
-	"""Provide a transactional database session.
+    """Provide a transactional database session.
 
-	Usage::
+    Usage::
 
-	    with get_session() as session:
-	        session.add(record)
-	"""
-	session: Session = _SessionFactory()
-	try:
-		yield session
-		session.commit()
-	except Exception:
-		session.rollback()
-		raise
-	finally:
-		session.close()
+        with get_session() as session:
+            session.add(record)
+    """
+    session: Session = _SessionFactory()
+    try:
+        yield session
+        session.commit()
+    except Exception:
+        session.rollback()
+        raise
+    finally:
+        session.close()

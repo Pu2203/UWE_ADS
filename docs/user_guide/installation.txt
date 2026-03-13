@@ -47,9 +47,11 @@ Run these commands from the project root:
 4. python -c "import dotenv; print('python-dotenv OK')"
 5. python -c "import bcrypt; print('bcrypt OK')"
 6. python scripts/seed_mock_data.py
+7. Review demo role accounts in docs/user_guide/demo_accounts.txt
 
 Expected Local Artifacts After First Run
 1. outputs/logs/app.log
+2. Seeded role accounts (admin, front-desk, finance, maintenance, manager)
 
 Troubleshooting
 1. Error: ModuleNotFoundError: No module named PySide6

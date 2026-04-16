@@ -1,28 +1,32 @@
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import DateTime, ForeignKey, Numeric, String, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import CheckConstraint, Date, Enum, ForeignKey, Numeric, String
+from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
 
 
 class Payment(Base):
-    __tablename__ = "payments"
-
-    id: Mapped[int] = mapped_column(primary_key=True)
-    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoices.id"), nullable=False)
-    lease_id: Mapped[int] = mapped_column(ForeignKey("leases.id"), nullable=False)
-    amount: Mapped[Decimal] = mapped_column(Numeric(12, 2), nullable=False)
-    payment_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
-    method: Mapped[str] = mapped_column(String(30), default="bank_transfer", nullable=False)
-    reference_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
-    status: Mapped[str] = mapped_column(String(30), default="completed", nullable=False)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+    __tablename__ = "payment"
+    __table_args__ = (
+        CheckConstraint("amount > 0", name="chk_payment_amount"),
     )
 
-    invoice = relationship("Invoice", back_populates="payments")
-    lease = relationship("Lease", back_populates="payments")
+    id: Mapped[int] = mapped_column(primary_key=True)
+    invoice_id: Mapped[int] = mapped_column(ForeignKey("invoice.id", ondelete="CASCADE"), nullable=False)
+    recorded_by_employee_id: Mapped[int | None] = mapped_column(ForeignKey("employee.id"), nullable=True)
+    amount: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
+    payment_date: Mapped[date] = mapped_column(Date, nullable=False)
+    method: Mapped[str] = mapped_column(
+        Enum("CASH", "BANK_TRANSFER", "CARD", "OTHER", name="payment_method_enum"),
+        nullable=False,
+    )
+    reference_no: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    status: Mapped[str] = mapped_column(
+        Enum("PENDING", "SUCCESS", "FAILED", "REFUNDED", name="payment_status_enum"),
+        nullable=False,
+        default="SUCCESS",
+    )

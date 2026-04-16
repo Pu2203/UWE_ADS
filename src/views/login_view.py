@@ -70,13 +70,7 @@ class LoginView(QDialog):
         self._password_input.returnPressed.connect(self._on_login_clicked)
 
     def _on_login_clicked(self) -> None:
-        self.login_submitted.emit(self.get_username(), self.get_password())
-
-    def get_username(self) -> str:
-        return self._username_input.text().strip()
-
-    def get_password(self) -> str:
-        return self._password_input.text()
+        self.login_submitted.emit(self._username_input.text().strip(), self._password_input.text())
 
     def set_error(self, message: str) -> None:
         self._error_label.setText(message)

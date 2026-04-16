@@ -1,9 +1,9 @@
-DROP DATABASE IF EXISTS pams_final;
-CREATE DATABASE pams_final
+DROP DATABASE IF EXISTS pams;
+CREATE DATABASE pams
   DEFAULT CHARACTER SET utf8mb4
   DEFAULT COLLATE utf8mb4_0900_ai_ci;
 
-USE pams_final;
+USE pams;
 
 CREATE TABLE address (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
@@ -174,8 +174,11 @@ CREATE TABLE audit_log (
 
 CREATE TABLE tenant (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    created_by_employee_id BIGINT UNSIGNED NOT NULL,
     status ENUM('ACTIVE', 'INACTIVE', 'BLACKLISTED') NOT NULL DEFAULT 'ACTIVE',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_tenant_created_by_employee
+        FOREIGN KEY (created_by_employee_id) REFERENCES employee(id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE tenant_profile (
@@ -199,33 +202,6 @@ CREATE TABLE tenant_profile (
     UNIQUE KEY uq_tenant_profile_email (email),
     UNIQUE KEY uq_tenant_profile_ni_hash (ni_hash)
 ) ENGINE=InnoDB;
-
-CREATE TABLE tenant_account (
-    account_id BIGINT UNSIGNED PRIMARY KEY,
-    tenant_id BIGINT UNSIGNED NOT NULL UNIQUE,
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_tenant_account_account
-        FOREIGN KEY (account_id) REFERENCES account(id) ON DELETE CASCADE,
-    CONSTRAINT fk_tenant_account_tenant
-        FOREIGN KEY (tenant_id) REFERENCES tenant(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
--- Optional if you still want inquiry / application before tenancy
-CREATE TABLE tenant_application (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    apartment_type_id BIGINT UNSIGNED NOT NULL,
-    full_name VARCHAR(150) NOT NULL,
-    email VARCHAR(150) NOT NULL,
-    phone_no VARCHAR(30) NULL,
-    preferred_time TIME NULL,
-    preferred_date DATE NULL,
-    message TEXT NULL,
-    status ENUM('SUBMITTED', 'APPROVED', 'REJECTED', 'WITHDRAWN') NOT NULL DEFAULT 'SUBMITTED',
-    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_tenant_application_apartment_type
-        FOREIGN KEY (apartment_type_id) REFERENCES apartment_type(id)
-) ENGINE=InnoDB;
-
 CREATE TABLE lease_agreement (
     id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
     tenant_id BIGINT UNSIGNED NOT NULL,

@@ -34,7 +34,7 @@ class _FakeRepo:
         mapping = {1: "Bristol", 2: "Cardiff"}
         return mapping.get(address_id)
 
-    def get_unit_type_id(self, code):
+    def get_apartment_type_id(self, code):
         mapping = {"ONE_BED": 11, "TWO_BED": 12}
         return mapping.get(code)
 
@@ -84,14 +84,15 @@ def test_list_apartments_maps_repo_entities_to_rows(monkeypatch):
     fake_entities = [
         SimpleNamespace(
             id=1,
-            unit_number="A-101",
+            apartment_number="A-101",
             building_name="Riverside",
             city="Bristol",
-            unit_type_code="ONE_BED",
-            rooms=2,
+            apartment_type_code="ONE_BED",
+            bedrooms=2,
+            bathrooms=1,
             square_feet=560,
             monthly_rent=900,
-            status="AVAILABLE",
+            occupancy_status="AVAILABLE",
         )
     ]
     fake_repo = _FakeRepo(apartments=fake_entities)
@@ -129,7 +130,7 @@ def test_create_apartment_returns_new_id(monkeypatch):
 
     assert apartment_id == 999
     assert fake_repo.created_payload is not None
-    assert fake_repo.created_payload["unit_number"] == "A-101"
+    assert fake_repo.created_payload["apartment_number"] == "A-101"
 
 
 def test_update_apartment_updates_existing_record(monkeypatch):
@@ -137,13 +138,14 @@ def test_update_apartment_updates_existing_record(monkeypatch):
     existing = SimpleNamespace(
         id=5,
         floor=2,
-        status="AVAILABLE",
+        occupancy_status="AVAILABLE",
         city="Bristol",
         building_name="Old",
         line1="Line",
-        unit_type_code="ONE_BED",
-        unit_number="OLD",
-        rooms=1,
+        apartment_type_code="ONE_BED",
+        apartment_number="OLD",
+        bedrooms=1,
+        bathrooms=1,
         square_feet=300,
         monthly_rent=500,
     )
@@ -156,12 +158,12 @@ def test_update_apartment_updates_existing_record(monkeypatch):
 
     assert fake_repo.updated_payload is not None
     assert fake_repo.updated_payload["apartment_id"] == 5
-    assert fake_repo.updated_payload["status"] == "AVAILABLE"
+    assert fake_repo.updated_payload["occupancy_status"] == "AVAILABLE"
 
 
 def test_delete_apartment_raises_for_occupied(monkeypatch):
     service = ApartmentService()
-    occupied = SimpleNamespace(status="OCCUPIED")
+    occupied = SimpleNamespace(occupancy_status="OCCUPIED")
     fake_repo = _FakeRepo(apartment=occupied)
 
     monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
@@ -175,7 +177,7 @@ def test_delete_apartment_raises_for_occupied(monkeypatch):
 
 def test_delete_apartment_deletes_non_occupied(monkeypatch):
     service = ApartmentService()
-    apt = SimpleNamespace(status="AVAILABLE")
+    apt = SimpleNamespace(occupancy_status="AVAILABLE")
     fake_repo = _FakeRepo(apartment=apt)
 
     monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())

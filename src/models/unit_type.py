@@ -7,7 +7,7 @@ from src.models.base import Base
 
 
 class UnitType(Base):
-    __tablename__ = "unit_type"
+    __tablename__ = "apartment_type"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     code: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)

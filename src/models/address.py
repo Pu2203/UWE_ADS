@@ -14,4 +14,4 @@ class Address(Base):
     line2: Mapped[str | None] = mapped_column(String(200), nullable=True)
     city: Mapped[str] = mapped_column(String(100), nullable=False)
     country: Mapped[str] = mapped_column(String(100), nullable=False, default="United Kingdom")
-    postal_code: Mapped[str] = mapped_column(String(20), nullable=False)
+    postcode: Mapped[str] = mapped_column(String(20), nullable=False)

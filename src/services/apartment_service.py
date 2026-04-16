@@ -48,22 +48,22 @@ class ApartmentService:
             city_name = repo.get_city_name_by_address_id(city_id) if city_id else None
             apartments = repo.filter(
                 city=city_name,
-                unit_type_code=apartment_type,
+                apartment_type_code=apartment_type,
                 status=status,
                 search=search,
             )
             return [
                 ApartmentRow(
                     id=a.id,
-                    unit_number=a.unit_number,
+                    unit_number=a.apartment_number,
                     building_name=a.building_name,
                     city_name=a.city,
-                    apartment_type=a.unit_type_code,
-                    bedrooms=a.rooms,
-                    bathrooms=0,
+                    apartment_type=a.apartment_type_code,
+                    bedrooms=a.bedrooms,
+                    bathrooms=a.bathrooms,
                     square_feet=int(a.square_feet or 0),
                     monthly_rent=Decimal(str(a.monthly_rent)),
-                    status=a.status,
+                    status=a.occupancy_status,
                 )
                 for a in apartments
             ]
@@ -77,16 +77,16 @@ class ApartmentService:
             cities = repo.list_cities()
             city_id = next((c_id for c_id, c_name in cities if c_name == a.city), cities[0][0] if cities else 0)
             return ApartmentData(
-                unit_number=a.unit_number,
+                unit_number=a.apartment_number,
                 building_name=a.building_name,
                 address_line=a.line1,
                 city_id=city_id,
-                apartment_type=a.unit_type_code,
-                bedrooms=a.rooms,
-                bathrooms=0,
+                apartment_type=a.apartment_type_code,
+                bedrooms=a.bedrooms,
+                bathrooms=a.bathrooms,
                 square_feet=int(a.square_feet or 0),
                 monthly_rent=Decimal(str(a.monthly_rent)),
-                status=a.status,
+                status=a.occupancy_status,
             )
 
     def get_cities(self) -> list[tuple[int, str]]:
@@ -103,21 +103,22 @@ class ApartmentService:
             city_name = repo.get_city_name_by_address_id(data.city_id)
             if city_name is None:
                 raise NotFoundError("Selected city was not found.")
-            unit_type_id = repo.get_unit_type_id(data.apartment_type)
-            if unit_type_id is None:
-                raise NotFoundError(f"Unit type '{data.apartment_type}' was not found.")
+            apartment_type_id = repo.get_apartment_type_id(data.apartment_type)
+            if apartment_type_id is None:
+                raise NotFoundError(f"Apartment type '{data.apartment_type}' was not found.")
 
             address_id = repo.get_or_create_address(data.address_line, city_name)
             building_id = repo.get_or_create_building(office_id, address_id, data.building_name)
             return repo.create(
                 building_id=building_id,
-                unit_type_id=unit_type_id,
-                unit_number=data.unit_number,
+                apartment_type_id=apartment_type_id,
+                apartment_number=data.unit_number,
                 floor=None,
-                rooms=data.bedrooms,
+                bedrooms=data.bedrooms,
+                bathrooms=data.bathrooms,
                 square_feet=float(data.square_feet),
                 monthly_rent=float(data.monthly_rent),
-                status=data.status,
+                occupancy_status=data.status,
             )
 
     def update_apartment(self, apartment_id: int, data: ApartmentData) -> None:
@@ -126,19 +127,20 @@ class ApartmentService:
             existing = repo.get_by_id(apartment_id)
             if existing is None:
                 raise NotFoundError(f"Apartment {apartment_id} not found")
-            unit_type_id = repo.get_unit_type_id(data.apartment_type)
-            if unit_type_id is None:
-                raise NotFoundError(f"Unit type '{data.apartment_type}' was not found.")
+            apartment_type_id = repo.get_apartment_type_id(data.apartment_type)
+            if apartment_type_id is None:
+                raise NotFoundError(f"Apartment type '{data.apartment_type}' was not found.")
 
             repo.update(
                 apartment_id=apartment_id,
-                unit_type_id=unit_type_id,
-                unit_number=data.unit_number,
+                apartment_type_id=apartment_type_id,
+                apartment_number=data.unit_number,
                 floor=existing.floor,
-                rooms=data.bedrooms,
+                bedrooms=data.bedrooms,
+                bathrooms=data.bathrooms,
                 square_feet=float(data.square_feet),
                 monthly_rent=float(data.monthly_rent),
-                status=data.status,
+                occupancy_status=data.status,
             )
 
     def delete_apartment(self, apartment_id: int) -> None:
@@ -147,7 +149,7 @@ class ApartmentService:
             apartment = repo.get_by_id(apartment_id)
             if apartment is None:
                 raise NotFoundError(f"Apartment {apartment_id} not found")
-            if apartment.status == "OCCUPIED":
+            if apartment.occupancy_status == "OCCUPIED":
                 raise OperationNotAllowedError(
                     "Cannot delete an occupied apartment. End the active lease first."
                 )

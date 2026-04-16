@@ -10,37 +10,45 @@ from sqlalchemy.orm import Session
 class ApartmentRecord:
     id: int
     building_id: int
-    unit_type_id: int
-    unit_number: str
+    apartment_type_id: int
+    apartment_number: str
     floor: int | None
-    rooms: int
+    bedrooms: int
+    bathrooms: int
     square_feet: float | None
     monthly_rent: float
-    status: str
+    occupancy_status: str
     building_name: str
     line1: str
     city: str
-    unit_type_code: str
+    apartment_type_code: str
 
 
 class ApartmentRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
-    def list_unit_types(self) -> list[tuple[int, str]]:
+    def list_apartment_types(self) -> list[tuple[int, str]]:
         rows = self._session.execute(
-            text("SELECT id, code FROM unit_type ORDER BY code")
+            text("SELECT id, code FROM apartment_type ORDER BY code")
         ).all()
         return [(int(r.id), str(r.code)) for r in rows]
 
-    def get_unit_type_id(self, code: str) -> int | None:
+    def get_apartment_type_id(self, code: str) -> int | None:
         row = self._session.execute(
-            text("SELECT id FROM unit_type WHERE code = :code"),
+            text("SELECT id FROM apartment_type WHERE code = :code"),
             {"code": code},
         ).first()
         if row is None:
             return None
         return int(row.id)
+
+    # Backward-compatible method names for existing callers.
+    def list_unit_types(self) -> list[tuple[int, str]]:
+        return self.list_apartment_types()
+
+    def get_unit_type_id(self, code: str) -> int | None:
+        return self.get_apartment_type_id(code)
 
     def list_cities(self) -> list[tuple[int, str]]:
         rows = self._session.execute(
@@ -78,10 +86,10 @@ class ApartmentRepository:
             return int(existing.id)
         self._session.execute(
             text(
-                "INSERT INTO address (line1, line2, city, country, postal_code) "
-                "VALUES (:line1, NULL, :city, 'United Kingdom', 'N/A')"
+                "INSERT INTO address (line1, line2, city, postcode, country) "
+                "VALUES (:line1, NULL, :city, :postcode, 'United Kingdom')"
             ),
-            {"line1": line1, "city": city},
+            {"line1": line1, "city": city, "postcode": "N/A"},
         )
         return int(self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
 
@@ -108,51 +116,52 @@ class ApartmentRepository:
     def filter(
         self,
         city: str | None = None,
-        unit_type_code: str | None = None,
+        apartment_type_code: str | None = None,
         status: str | None = None,
         search: str | None = None,
     ) -> list[ApartmentRecord]:
         query = (
-            "SELECT au.id, au.building_id, au.unit_type_id, au.unit_number, au.floor, "
-            "au.rooms, au.square_feet, au.monthly_rent, au.status, "
-            "b.building_name, a.line1, a.city, ut.code AS unit_type_code "
-            "FROM apartment_unit au "
-            "JOIN building b ON b.id = au.building_id "
+            "SELECT ap.id, ap.building_id, ap.apartment_type_id, ap.apartment_number, ap.floor, "
+            "ap.bedrooms, ap.bathrooms, ap.square_feet, ap.monthly_rent, ap.occupancy_status, "
+            "b.building_name, a.line1, a.city, at.code AS apartment_type_code "
+            "FROM apartment ap "
+            "JOIN building b ON b.id = ap.building_id "
             "JOIN address a ON a.id = b.address_id "
-            "JOIN unit_type ut ON ut.id = au.unit_type_id "
+            "JOIN apartment_type at ON at.id = ap.apartment_type_id "
             "WHERE 1=1 "
         )
         params: dict[str, object] = {}
         if city:
             query += "AND a.city = :city "
             params["city"] = city
-        if unit_type_code:
-            query += "AND ut.code = :unit_type_code "
-            params["unit_type_code"] = unit_type_code
+        if apartment_type_code:
+            query += "AND at.code = :apartment_type_code "
+            params["apartment_type_code"] = apartment_type_code
         if status:
-            query += "AND au.status = :status "
+            query += "AND ap.occupancy_status = :status "
             params["status"] = status
         if search and search.strip():
-            query += "AND (au.unit_number LIKE :search OR b.building_name LIKE :search OR a.line1 LIKE :search) "
+            query += "AND (ap.apartment_number LIKE :search OR b.building_name LIKE :search OR a.line1 LIKE :search) "
             params["search"] = f"%{search.strip()}%"
-        query += "ORDER BY au.unit_number"
+        query += "ORDER BY ap.apartment_number"
 
         rows = self._session.execute(text(query), params).all()
         return [
             ApartmentRecord(
                 id=int(r.id),
                 building_id=int(r.building_id),
-                unit_type_id=int(r.unit_type_id),
-                unit_number=str(r.unit_number),
+                apartment_type_id=int(r.apartment_type_id),
+                apartment_number=str(r.apartment_number),
                 floor=int(r.floor) if r.floor is not None else None,
-                rooms=int(r.rooms),
+                bedrooms=int(r.bedrooms),
+                bathrooms=int(r.bathrooms),
                 square_feet=float(r.square_feet) if r.square_feet is not None else None,
                 monthly_rent=float(r.monthly_rent),
-                status=str(r.status),
+                occupancy_status=str(r.occupancy_status),
                 building_name=str(r.building_name),
                 line1=str(r.line1),
                 city=str(r.city),
-                unit_type_code=str(r.unit_type_code),
+                apartment_type_code=str(r.apartment_type_code),
             )
             for r in rows
         ]
@@ -160,14 +169,14 @@ class ApartmentRepository:
     def get_by_id(self, apartment_id: int) -> ApartmentRecord | None:
         rows = self._session.execute(
             text(
-                "SELECT au.id, au.building_id, au.unit_type_id, au.unit_number, au.floor, "
-                "au.rooms, au.square_feet, au.monthly_rent, au.status, "
-                "b.building_name, a.line1, a.city, ut.code AS unit_type_code "
-                "FROM apartment_unit au "
-                "JOIN building b ON b.id = au.building_id "
+                "SELECT ap.id, ap.building_id, ap.apartment_type_id, ap.apartment_number, ap.floor, "
+                "ap.bedrooms, ap.bathrooms, ap.square_feet, ap.monthly_rent, ap.occupancy_status, "
+                "b.building_name, a.line1, a.city, at.code AS apartment_type_code "
+                "FROM apartment ap "
+                "JOIN building b ON b.id = ap.building_id "
                 "JOIN address a ON a.id = b.address_id "
-                "JOIN unit_type ut ON ut.id = au.unit_type_id "
-                "WHERE au.id = :id"
+                "JOIN apartment_type at ON at.id = ap.apartment_type_id "
+                "WHERE ap.id = :id"
             ),
             {"id": apartment_id},
         ).first()
@@ -177,45 +186,48 @@ class ApartmentRepository:
         return ApartmentRecord(
             id=int(r.id),
             building_id=int(r.building_id),
-            unit_type_id=int(r.unit_type_id),
-            unit_number=str(r.unit_number),
+            apartment_type_id=int(r.apartment_type_id),
+            apartment_number=str(r.apartment_number),
             floor=int(r.floor) if r.floor is not None else None,
-            rooms=int(r.rooms),
+            bedrooms=int(r.bedrooms),
+            bathrooms=int(r.bathrooms),
             square_feet=float(r.square_feet) if r.square_feet is not None else None,
             monthly_rent=float(r.monthly_rent),
-            status=str(r.status),
+            occupancy_status=str(r.occupancy_status),
             building_name=str(r.building_name),
             line1=str(r.line1),
             city=str(r.city),
-            unit_type_code=str(r.unit_type_code),
+            apartment_type_code=str(r.apartment_type_code),
         )
 
     def create(
         self,
         building_id: int,
-        unit_type_id: int,
-        unit_number: str,
+        apartment_type_id: int,
+        apartment_number: str,
         floor: int | None,
-        rooms: int,
+        bedrooms: int,
+        bathrooms: int,
         square_feet: float,
         monthly_rent: float,
-        status: str,
+        occupancy_status: str,
     ) -> int:
         self._session.execute(
             text(
-                "INSERT INTO apartment_unit "
-                "(building_id, unit_type_id, unit_number, floor, rooms, square_feet, monthly_rent, status) "
-                "VALUES (:building_id, :unit_type_id, :unit_number, :floor, :rooms, :square_feet, :monthly_rent, :status)"
+                "INSERT INTO apartment "
+                "(building_id, apartment_type_id, apartment_number, floor, bedrooms, bathrooms, square_feet, monthly_rent, occupancy_status) "
+                "VALUES (:building_id, :apartment_type_id, :apartment_number, :floor, :bedrooms, :bathrooms, :square_feet, :monthly_rent, :occupancy_status)"
             ),
             {
                 "building_id": building_id,
-                "unit_type_id": unit_type_id,
-                "unit_number": unit_number,
+                "apartment_type_id": apartment_type_id,
+                "apartment_number": apartment_number,
                 "floor": floor,
-                "rooms": rooms,
+                "bedrooms": bedrooms,
+                "bathrooms": bathrooms,
                 "square_feet": square_feet,
                 "monthly_rent": monthly_rent,
-                "status": status,
+                "occupancy_status": occupancy_status,
             },
         )
         new_id = self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one()
@@ -224,35 +236,37 @@ class ApartmentRepository:
     def update(
         self,
         apartment_id: int,
-        unit_type_id: int,
-        unit_number: str,
+        apartment_type_id: int,
+        apartment_number: str,
         floor: int | None,
-        rooms: int,
+        bedrooms: int,
+        bathrooms: int,
         square_feet: float,
         monthly_rent: float,
-        status: str,
+        occupancy_status: str,
     ) -> None:
         self._session.execute(
             text(
-                "UPDATE apartment_unit "
-                "SET unit_type_id = :unit_type_id, unit_number = :unit_number, floor = :floor, "
-                "rooms = :rooms, square_feet = :square_feet, monthly_rent = :monthly_rent, status = :status "
+                "UPDATE apartment "
+                "SET apartment_type_id = :apartment_type_id, apartment_number = :apartment_number, floor = :floor, "
+                "bedrooms = :bedrooms, bathrooms = :bathrooms, square_feet = :square_feet, monthly_rent = :monthly_rent, occupancy_status = :occupancy_status "
                 "WHERE id = :id"
             ),
             {
                 "id": apartment_id,
-                "unit_type_id": unit_type_id,
-                "unit_number": unit_number,
+                "apartment_type_id": apartment_type_id,
+                "apartment_number": apartment_number,
                 "floor": floor,
-                "rooms": rooms,
+                "bedrooms": bedrooms,
+                "bathrooms": bathrooms,
                 "square_feet": square_feet,
                 "monthly_rent": monthly_rent,
-                "status": status,
+                "occupancy_status": occupancy_status,
             },
         )
 
     def delete(self, apartment_id: int) -> None:
         self._session.execute(
-            text("DELETE FROM apartment_unit WHERE id = :id"),
+            text("DELETE FROM apartment WHERE id = :id"),
             {"id": apartment_id},
         )

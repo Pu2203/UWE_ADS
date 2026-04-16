@@ -48,12 +48,12 @@ Run these commands from the project root:
 5. python -c "import bcrypt; print('bcrypt OK')"
 6. python scripts/seed_mock_data.py
 	- This applies the full normalized schema from database/schema.sql
-	- Then inserts baseline address, office, unit types, building, apartment unit, and admin employee/account records
+	- Then inserts baseline address, office, apartment types, building, apartment, role, and admin employee/account records
 7. Review demo role accounts in docs/user_guide/demo_accounts.txt
 
 Expected Local Artifacts After First Run
 1. outputs/logs/app.log
-2. Seeded role codes from schema.sql (FRONT_DESK, FINANCE_MANAGER, MAINTENANCE_STAFF, ADMIN, MANAGER)
+2. Seeded role codes from schema.sql (FRONT_DESK, FINANCE, MAINTENANCE, ADMIN, MANAGER)
 3. Seeded admin account record (username: admin)
 
 Troubleshooting

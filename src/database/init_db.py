@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from pathlib import Path
+
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
 
@@ -8,7 +10,25 @@ from src.core.security import hash_password
 from src.database.connection import create_db_engine
 from src.database.session_manager import get_engine
 from src.database.session_manager import get_session
-from src.models import Base
+
+
+SCHEMA_PATH = Path(__file__).resolve().parents[2] / "database" / "schema.sql"
+
+ROLE_SEEDS = [
+    ("FRONT_DESK", "Front Desk Staff", "Handles tenant records, complaints and apartment viewing"),
+    ("FINANCE", "Financial Manager", "Handles invoices, payments and financial reports"),
+    ("MAINTENANCE", "Maintenance Staff", "Handles maintenance requests, worker assignment and maintenance reports"),
+    ("ADMIN", "Admin", "Manages accounts, roles and system logs"),
+    ("MANAGER", "Manager", "Views summary reports across locations"),
+]
+
+APARTMENT_TYPE_SEEDS = [
+    ("STUDIO", "Studio apartment"),
+    ("ONE_BED", "1 bedroom apartment"),
+    ("TWO_BED", "2 bedroom apartment"),
+    ("THREE_BED", "3 bedroom apartment"),
+    ("PENTHOUSE", "Penthouse apartment"),
+]
 
 
 def ensure_database_exists() -> None:
@@ -33,11 +53,51 @@ def ensure_database_exists() -> None:
         server_engine.dispose()
 
 
-def init_db() -> None:
-    """Initialize the database from SQLAlchemy ORM models."""
-    ensure_database_exists()
+def _normalize_schema_statement(raw_statement: str) -> str | None:
+    lines: list[str] = []
+    for line in raw_statement.splitlines():
+        stripped_line = line.strip()
+        if not stripped_line or stripped_line.startswith("--"):
+            continue
+        lines.append(line)
+
+    statement = "\n".join(lines).strip()
+    if not statement:
+        return None
+
+    if statement.startswith("DROP DATABASE"):
+        return None
+    if statement.startswith("CREATE DATABASE"):
+        return None
+    if statement.startswith("USE "):
+        return None
+    if statement.startswith("INSERT INTO role"):
+        return None
+
+    if statement.startswith("CREATE TABLE "):
+        statement = statement.replace("CREATE TABLE ", "CREATE TABLE IF NOT EXISTS ", 1)
+
+    return statement
+
+
+def _apply_schema() -> None:
+    schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
+    statements = []
+    for raw_statement in schema_sql.split(";"):
+        statement = _normalize_schema_statement(raw_statement)
+        if statement is not None:
+            statements.append(statement)
+
     engine = get_engine()
-    Base.metadata.create_all(bind=engine)
+    with engine.begin() as connection:
+        for statement in statements:
+            connection.execute(text(statement))
+
+
+def init_db() -> None:
+    """Initialize the database from the checked-in SQL schema."""
+    ensure_database_exists()
+    _apply_schema()
 
 
 def seed_data() -> None:
@@ -45,16 +105,21 @@ def seed_data() -> None:
     with get_session() as session:
         session.execute(
             text(
-                "INSERT INTO address (line1, line2, city, country, postal_code) "
-                "SELECT :line1, NULL, :city, 'United Kingdom', :postal_code "
-                "WHERE NOT EXISTS (SELECT 1 FROM address WHERE line1 = :line1 AND city = :city)"
+                "INSERT INTO address (line1, line2, city, postcode, country) "
+                "SELECT :line1, NULL, :city, :postcode, 'United Kingdom' "
+                "WHERE NOT EXISTS ("
+                "SELECT 1 FROM address WHERE line1 = :line1 AND city = :city AND postcode = :postcode"
+                ")"
             ),
-            {"line1": "1 Temple Quay", "city": "Bristol", "postal_code": "BS1 6DG"},
+            {"line1": "1 Temple Quay", "city": "Bristol", "postcode": "BS1 6DG"},
         )
 
         address_id = session.execute(
-            text("SELECT id FROM address WHERE line1 = :line1 AND city = :city ORDER BY id LIMIT 1"),
-            {"line1": "1 Temple Quay", "city": "Bristol"},
+            text(
+                "SELECT id FROM address WHERE line1 = :line1 AND city = :city AND postcode = :postcode "
+                "ORDER BY id LIMIT 1"
+            ),
+            {"line1": "1 Temple Quay", "city": "Bristol", "postcode": "BS1 6DG"},
         ).scalar_one()
 
         session.execute(
@@ -76,19 +141,22 @@ def seed_data() -> None:
             {"name": "Head Office"},
         ).scalar_one()
 
-        unit_types = [
-            ("STUDIO", "Studio apartment"),
-            ("ONE_BED", "1 bedroom apartment"),
-            ("TWO_BED", "2 bedroom apartment"),
-            ("THREE_BED", "3 bedroom apartment"),
-            ("PENTHOUSE", "Penthouse apartment"),
-        ]
-        for code, description in unit_types:
+        for code, name, description in ROLE_SEEDS:
             session.execute(
                 text(
-                    "INSERT INTO unit_type (code, description) "
+                    "INSERT INTO role (code, name, description) "
+                    "SELECT :code, :name, :description "
+                    "WHERE NOT EXISTS (SELECT 1 FROM role WHERE code = :code)"
+                ),
+                {"code": code, "name": name, "description": description},
+            )
+
+        for code, description in APARTMENT_TYPE_SEEDS:
+            session.execute(
+                text(
+                    "INSERT INTO apartment_type (code, description) "
                     "SELECT :code, :description "
-                    "WHERE NOT EXISTS (SELECT 1 FROM unit_type WHERE code = :code)"
+                    "WHERE NOT EXISTS (SELECT 1 FROM apartment_type WHERE code = :code)"
                 ),
                 {"code": code, "description": description},
             )
@@ -122,27 +190,33 @@ def seed_data() -> None:
         ).scalar_one()
 
         two_bed_id = session.execute(
-            text("SELECT id FROM unit_type WHERE code = 'TWO_BED' LIMIT 1")
+            text("SELECT id FROM apartment_type WHERE code = 'TWO_BED' LIMIT 1")
         ).scalar_one()
 
         session.execute(
             text(
-                "INSERT INTO apartment_unit "
-                "(building_id, unit_type_id, unit_number, floor, rooms, square_feet, monthly_rent, status) "
-                "SELECT :building_id, :unit_type_id, :unit_number, :floor, :rooms, :square_feet, :monthly_rent, :status "
+                "INSERT INTO apartment "
+                "(building_id, apartment_number, apartment_type_id, bedrooms, bathrooms, floor, furnishing_type, parking_type, council_tax_band, square_feet, max_tenants, occupancy_status, monthly_rent, description) "
+                "SELECT :building_id, :apartment_number, :apartment_type_id, :bedrooms, :bathrooms, :floor, :furnishing_type, :parking_type, :council_tax_band, :square_feet, :max_tenants, :occupancy_status, :monthly_rent, :description "
                 "WHERE NOT EXISTS ("
-                "SELECT 1 FROM apartment_unit WHERE building_id = :building_id AND unit_number = :unit_number"
+                "SELECT 1 FROM apartment WHERE building_id = :building_id AND apartment_number = :apartment_number"
                 ")"
             ),
             {
                 "building_id": int(building_id),
-                "unit_type_id": int(two_bed_id),
-                "unit_number": "A-101",
+                "apartment_number": "A-101",
+                "apartment_type_id": int(two_bed_id),
+                "bedrooms": 2,
+                "bathrooms": 1,
                 "floor": 1,
-                "rooms": 2,
+                "furnishing_type": "Furnished",
+                "parking_type": "Allocated",
+                "council_tax_band": "C",
                 "square_feet": 780,
+                "max_tenants": 2,
+                "occupancy_status": "AVAILABLE",
                 "monthly_rent": 1200.00,
-                "status": "AVAILABLE",
+                "description": "Demo two-bedroom apartment",
             },
         )
 

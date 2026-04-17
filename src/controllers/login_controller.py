@@ -33,3 +33,6 @@ class LoginController:
 
         self._authenticated_user = user
         view.accept()
+        
+    def _handle_logout(self) -> None:
+        self._authenticated_user = None

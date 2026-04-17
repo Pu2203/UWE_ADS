@@ -19,7 +19,7 @@ Install Steps
 	pip install -r requirements.txt
 4. Set up your MySQL database.
 	a. Open MySQL Workbench and connect to your local MySQL server.
-	b. Run bootstrap to create database tables and seed baseline records:
+	b. Run bootstrap to apply database/schema.sql and seed baseline records:
 	   python scripts/seed_mock_data.py
 5. Configure your database credentials.
 	a. Copy env.example to .env in the project root:
@@ -47,11 +47,14 @@ Run these commands from the project root:
 4. python -c "import dotenv; print('python-dotenv OK')"
 5. python -c "import bcrypt; print('bcrypt OK')"
 6. python scripts/seed_mock_data.py
+	- This applies the full normalized schema from database/schema.sql
+	- Then inserts baseline address, office, apartment types, building, apartment, role, and admin employee/account records
 7. Review demo role accounts in docs/user_guide/demo_accounts.txt
 
 Expected Local Artifacts After First Run
 1. outputs/logs/app.log
-2. Seeded role accounts (admin, front-desk, finance, maintenance, manager)
+2. Seeded role codes from schema.sql (FRONT_DESK, FINANCE, MAINTENANCE, ADMIN, MANAGER)
+3. Seeded admin account record (username: admin)
 
 Troubleshooting
 1. Error: ModuleNotFoundError: No module named PySide6

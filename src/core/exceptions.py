@@ -1,23 +1,17 @@
-"""Custom exceptions for PAMS.
-Author: Aceline - 24019399
-"""
+from __future__ import annotations
 
 
 class PAMSError(Exception):
-    """Base exception for all PAMS errors."""
-    pass
-
-
-class ValidationError(PAMSError):
-    """Raised when user input fails validation."""
-    pass
-
-
-class DuplicateError(PAMSError):
-    """Raised when a unique constraint would be violated (e.g. duplicate NI)."""
-    pass
+    """Base exception for all application-level errors."""
 
 
 class NotFoundError(PAMSError):
-    """Raised when a requested entity doesn't exist."""
-    pass
+    """Raised when a requested record does not exist."""
+
+
+class ValidationError(PAMSError):
+    """Raised when input data fails business-rule validation."""
+
+
+class OperationNotAllowedError(PAMSError):
+    """Raised when an operation is blocked by a business rule (e.g. deleting an occupied apartment)."""

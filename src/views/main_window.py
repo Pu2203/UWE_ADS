@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
     QMainWindow,
     QMessageBox,
     QSplitter,
+    QStackedWidget,
     QStatusBar,
     QVBoxLayout,
     QWidget,
@@ -24,12 +25,13 @@ class MainWindow(QMainWindow):
         self._user = user
         self._auth_service = auth_service
         self._current_screen = "Dashboard"
+        self._screen_widgets: dict[str, QWidget] = {}
+        self._controllers: dict[str, object] = {}
         self.setWindowTitle(title)
         self.resize(1200, 800)
         self._build_ui()
         self._build_menu_bar()
         self._populate_navigation()
-        self._update_content("Dashboard")
         
     def _build_menu_bar(self) -> None:
         menu = self.menuBar().addMenu("Session")
@@ -54,10 +56,9 @@ class MainWindow(QMainWindow):
         
         content_widget = QWidget()
         content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(16, 16, 16, 16)
-        self._placeholder = QLabel("Main content area placeholder")
-        self._placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        content_layout.addWidget(self._placeholder)
+        content_layout.setContentsMargins(0, 0, 0, 0)
+        self._content_stack = QStackedWidget()
+        content_layout.addWidget(self._content_stack)
         
         splitter.addWidget(sidebar_widget)
         splitter.addWidget(content_widget)
@@ -88,14 +89,26 @@ class MainWindow(QMainWindow):
         ):
             QMessageBox.warning(self, "Access Denied", f"You are not allowed to access '{screen}'.")
             return
-        self._update_content(screen)
+        self._show_screen(screen)
     
-    def _update_content(self, screen: str) -> None:
+    def _show_screen(self, screen: str) -> None:
         self._current_screen = screen
-        location_hint = self._user.office_name or "No office assigned"
-        self._placeholder.setText(
-            f"{screen} screen\nRole: {self._user.role}\nLocation scope: {location_hint}"
-        )
+        if screen not in self._screen_widgets:
+            widget = self._create_screen_widget(screen)
+            self._content_stack.addWidget(widget)
+            self._screen_widgets[screen] = widget
+        self._content_stack.setCurrentWidget(self._screen_widgets[screen])
+
+    def _create_screen_widget(self, screen: str) -> QWidget:
+        if screen == "Apartments":
+            from src.controllers.apartment_controller import ApartmentController
+            ctrl = ApartmentController(user=self._user)
+            self._controllers["Apartments"] = ctrl
+            return ctrl.get_view()
+        placeholder = QLabel(f"{screen}\n\nComing soon")
+        placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        return placeholder
+    
     def _on_logout(self) -> None:
         self._auth_service.logout()
         self.close()

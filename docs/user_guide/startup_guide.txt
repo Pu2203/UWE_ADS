@@ -23,16 +23,20 @@ Startup Flow (Current)
 6. Initialize and seed database through src/database/init_db.py:
 	- init_db()
 	- seed_data()
-7. Show login screen from src/views/login_view.py and submit credentials via src/controllers/login_controller.py.
-8. Authenticate in src/services/auth_service.py (password hash verification + session creation).
-9. Create and display main shell window from src/views/main_window.py (MainWindow).
-10. Main navigation is filtered by role and unauthorized screens are blocked.
+   - init_db() executes database/schema.sql as the source-of-truth schema.
+7. Show login screen (src/views/login_view.py) — credentials submitted via src/controllers/login_controller.py.
+8. Authenticate in src/services/auth_service.py using account/employee/role tables (bcrypt verification + SessionState populated).
+9. Create and display main shell window (src/views/main_window.py — MainWindow).
+10. Navigation sidebar is filtered by role; clicking a screen lazily instantiates its widget in a QStackedWidget.
+11. Apartments are loaded from normalized apartment + building + address + apartment_type joins.
 
 What You Should See
 1. Login dialog opens first.
 2. After valid login, main window opens.
 3. Left-side navigation only shows screens permitted for the logged-in role.
 4. Status bar shows current user and role.
+5. Clicking "Apartments" loads the apartment list with filter bar (city, type, status, search).
+6. Add / Edit buttons open a dialog; Delete prompts for confirmation and blocks occupied units.
 
 Logs and Runtime Files
 1. Application log: outputs/logs/app.log

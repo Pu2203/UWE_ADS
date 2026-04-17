@@ -15,3 +15,6 @@ class ValidationError(PAMSError):
 
 class OperationNotAllowedError(PAMSError):
     """Raised when an operation is blocked by a business rule (e.g. deleting an occupied apartment)."""
+
+class DuplicateError(PAMSError):
+    """Raised when a unique constraint would be violated (e.g. duplicate NI)."""

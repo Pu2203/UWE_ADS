@@ -1,26 +1,40 @@
+"""Complaint model matching the complaint table in schema.sql.
+Author: Aceline - 24019399
+"""
 from __future__ import annotations
 
-from datetime import datetime
+from datetime import date, datetime
 
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import Date, DateTime, Enum, ForeignKey, Text, func
+from sqlalchemy.orm import Mapped, mapped_column
 
 from src.models.base import Base
 
 
 class Complaint(Base):
-    __tablename__ = "complaints"
+    __tablename__ = "complaint"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False)
-    apartment_id: Mapped[int] = mapped_column(ForeignKey("apartments.id"), nullable=False)
-    subject: Mapped[str] = mapped_column(String(160), nullable=False)
-    description: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(30), default="open", nullable=False)
-    filed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("tenant.id"), nullable=False
     )
-    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
-
-    tenant = relationship("Tenant", back_populates="complaints")
-    apartment = relationship("Apartment", back_populates="complaints")
+    apartment_id: Mapped[int | None] = mapped_column(
+        ForeignKey("apartment.id"), nullable=True
+    )
+    handled_by_employee_id: Mapped[int | None] = mapped_column(
+        ForeignKey("employee.id"), nullable=True
+    )
+    description: Mapped[str] = mapped_column(Text, nullable=False)
+    date_submitted: Mapped[date] = mapped_column(Date, nullable=False)
+    complaint_status: Mapped[str] = mapped_column(
+        Enum("OPEN", "IN_PROGRESS", "RESOLVED", "CLOSED",
+             name="complaint_status_enum"),
+        nullable=False,
+        default="OPEN",
+    )
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), nullable=False
+    )
+    closed_at: Mapped[datetime | None] = mapped_column(
+        DateTime, nullable=True
+    )

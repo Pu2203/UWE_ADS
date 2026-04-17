@@ -1,18 +1,17 @@
 from __future__ import annotations
-
 from datetime import date, datetime
-
 from sqlalchemy import Date, DateTime, ForeignKey, LargeBinary, String, func
 from sqlalchemy.orm import Mapped, mapped_column
-
 from src.models.base import Base
 
 
 class TenantInfo(Base):
     __tablename__ = "tenant_profile"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenant.id", ondelete="CASCADE"), nullable=False, unique=True)
+    tenant_id: Mapped[int] = mapped_column(
+        ForeignKey("tenant.id", ondelete="CASCADE"),
+        primary_key=True,
+    )
     address_id: Mapped[int | None] = mapped_column(ForeignKey("address.id"), nullable=True)
     first_name: Mapped[str] = mapped_column(String(100), nullable=False)
     last_name: Mapped[str] = mapped_column(String(100), nullable=False)

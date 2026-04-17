@@ -9,7 +9,7 @@ from src.models.base import Base
 
 
 class TenantInfo(Base):
-    __tablename__ = "tenant_info"
+    __tablename__ = "tenant_profile"
 
     id: Mapped[int] = mapped_column(primary_key=True)
     tenant_id: Mapped[int] = mapped_column(ForeignKey("tenant.id", ondelete="CASCADE"), nullable=False, unique=True)

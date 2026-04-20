@@ -149,6 +149,10 @@ class MainWindow(QMainWindow):
             from src.controllers.report_controller import ReportController
             ctrl = ReportController(user=self._user)
             self._controllers["Reports"] = ctrl
+        if screen == "Payments":
+            from src.controllers.payment_controller import PaymentController
+            ctrl = PaymentController(user=self._user)
+            self._controllers["Payments"] = ctrl
             return ctrl.get_view()
         placeholder = QLabel(f"{screen}\n\nComing soon")
         placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)

@@ -58,6 +58,7 @@ CREATE TABLE apartment (
     council_tax_band VARCHAR(10) NULL,
     square_feet DECIMAL(10,2) NULL,
     max_tenants INT NOT NULL DEFAULT 1,
+    is_student_only BOOLEAN NOT NULL DEFAULT FALSE,
     occupancy_status ENUM('AVAILABLE', 'OCCUPIED', 'MAINTENANCE', 'INACTIVE') NOT NULL DEFAULT 'AVAILABLE',
     monthly_rent DECIMAL(10,2) NOT NULL,
     description TEXT NULL,

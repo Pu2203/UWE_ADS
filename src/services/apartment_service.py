@@ -3,7 +3,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from decimal import Decimal
 
-from src.core.exceptions import NotFoundError, OperationNotAllowedError
+from src.core.enums import ApartmentStatus
+from src.core.exceptions import DuplicateError, NotFoundError, OperationNotAllowedError, ValidationError
 from src.database.session_manager import get_session
 from src.repositories.apartment_repository import ApartmentRepository
 
@@ -26,6 +27,7 @@ class ApartmentData:
     council_tax_band: str | None = None
     max_tenants: int = 1
     description: str | None = None
+    is_student_only: bool = False
 
     @property
     def apartment_num(self) -> str:
@@ -69,6 +71,7 @@ class ApartmentRow:
     council_tax_band: str | None = None
     max_tenants: int = 1
     description: str | None = None
+    is_student_only: bool = False
 
     @property
     def apartment_num(self) -> str:
@@ -94,6 +97,59 @@ class ApartmentRow:
         return self.status == "AVAILABLE"
 
 class ApartmentService:
+    ALLOWED_GLOBAL_SETTING_ROLES = {"admin", "manager"}
+    DEFAULT_BUILDING_NAME = "Unnamed Building"
+
+    def can_manage_global_settings(self, role: str) -> bool:
+        return role.strip().lower() in self.ALLOWED_GLOBAL_SETTING_ROLES if role else False
+
+    def add_city(self, city_name: str, user_role: str) -> tuple[int, str]:
+        if not self.can_manage_global_settings(user_role):
+            raise OperationNotAllowedError("Only Admin or Manager can add cities.")
+        normalized_city = city_name.strip()
+        if not normalized_city:
+            raise ValidationError("City name is required.")
+        with get_session() as session:
+            repo = ApartmentRepository(session)
+            if repo.city_exists(normalized_city):
+                raise DuplicateError(f"City '{normalized_city}' already exists.")
+            city_id = repo.create_city(normalized_city)
+            return city_id, normalized_city
+
+    def add_apartment_type(
+        self,
+        apartment_type_code: str,
+        user_role: str,
+        description: str | None = None,
+    ) -> tuple[int, str]:
+        if not self.can_manage_global_settings(user_role):
+            raise OperationNotAllowedError("Only Admin or Manager can add apartment types.")
+
+        normalized = apartment_type_code.strip().upper().replace(" ", "_")
+        if not normalized:
+            raise ValidationError("Apartment type code is required.")
+
+        with get_session() as session:
+            repo = ApartmentRepository(session)
+            if repo.get_apartment_type_id(normalized) is not None:
+                raise DuplicateError(f"Apartment type '{normalized}' already exists.")
+            new_id = repo.create_apartment_type(normalized, description)
+            return new_id, normalized
+
+    def add_status_option(self, status_code: str, user_role: str) -> str:
+        if not self.can_manage_global_settings(user_role):
+            raise OperationNotAllowedError("Only Admin or Manager can add status options.")
+
+        normalized = status_code.strip().upper().replace(" ", "_")
+        if not normalized:
+            raise ValidationError("Status code is required.")
+
+        allowed_values = {status.value for status in ApartmentStatus}
+        if normalized not in allowed_values:
+            allowed = ", ".join(sorted(allowed_values))
+            raise ValidationError(f"Status must be one of: {allowed}")
+        return normalized
+
     def list_apartments(
         self,
         city_id: int | None = None,
@@ -128,6 +184,7 @@ class ApartmentService:
                     monthly_rent=Decimal(str(a.monthly_rent)),
                     status=a.occupancy_status,
                     description=a.description,
+                    is_student_only=bool(getattr(a, "is_student_only", False)),
                 )
                 for a in apartments
             ]
@@ -157,6 +214,7 @@ class ApartmentService:
                 monthly_rent=Decimal(str(a.monthly_rent)),
                 status=a.occupancy_status,
                 description=a.description,
+                is_student_only=bool(getattr(a, "is_student_only", False)),
             )
 
     def get_cities(self) -> list[tuple[int, str]]:
@@ -165,6 +223,12 @@ class ApartmentService:
             return repo.list_cities()
 
     def create_apartment(self, data: ApartmentData) -> int:
+        address_line = data.address_line.strip()
+        if not address_line:
+            raise ValidationError("Address is required.")
+
+        building_name = data.building_name.strip() or self.DEFAULT_BUILDING_NAME
+        apartment_type_code = data.apartment_type.strip().upper().replace(" ", "_")
         with get_session() as session:
             repo = ApartmentRepository(session)
             office_id = repo.get_default_office_id()
@@ -173,16 +237,17 @@ class ApartmentService:
             city_name = repo.get_city_name_by_address_id(data.city_id)
             if city_name is None:
                 raise NotFoundError("Selected city was not found.")
-            apartment_type_id = repo.get_apartment_type_id(data.apartment_type)
+            apartment_type_id = repo.get_apartment_type_id(apartment_type_code)
             if apartment_type_id is None:
-                raise NotFoundError(f"Apartment type '{data.apartment_type}' was not found.")
+                raise NotFoundError(f"Apartment type '{apartment_type_code}' was not found.")
 
-            address_id = repo.get_or_create_address(data.address_line, city_name)
-            building_id = repo.get_or_create_building(office_id, address_id, data.building_name)
+            address_id = repo.get_or_create_address(address_line, city_name)
+            building_id = repo.get_or_create_building(office_id, address_id, building_name)
+            apartment_number = data.unit_number.strip() or repo.generate_apartment_number(building_id)
             return repo.create(
                 building_id=building_id,
                 apartment_type_id=apartment_type_id,
-                apartment_number=data.unit_number,
+                apartment_number=apartment_number,
                 floor=data.floor,
                 bedrooms=data.bedrooms,
                 bathrooms=data.bathrooms,
@@ -194,22 +259,28 @@ class ApartmentService:
                 monthly_rent=float(data.monthly_rent),
                 occupancy_status=data.status,
                 description=data.description,
+                is_student_only=data.is_student_only,
             )
 
     def update_apartment(self, apartment_id: int, data: ApartmentData) -> None:
+        address_line = data.address_line.strip()
+        if not address_line:
+            raise ValidationError("Address is required.")
+
+        apartment_type_code = data.apartment_type.strip().upper().replace(" ", "_")
         with get_session() as session:
             repo = ApartmentRepository(session)
             existing = repo.get_by_id(apartment_id)
             if existing is None:
                 raise NotFoundError(f"Apartment {apartment_id} not found")
-            apartment_type_id = repo.get_apartment_type_id(data.apartment_type)
+            apartment_type_id = repo.get_apartment_type_id(apartment_type_code)
             if apartment_type_id is None:
-                raise NotFoundError(f"Apartment type '{data.apartment_type}' was not found.")
+                raise NotFoundError(f"Apartment type '{apartment_type_code}' was not found.")
 
             repo.update(
                 apartment_id=apartment_id,
                 apartment_type_id=apartment_type_id,
-                apartment_number=data.unit_number,
+                apartment_number=data.unit_number.strip() or existing.apartment_number,
                 floor=data.floor if data.floor is not None else existing.floor,
                 bedrooms=data.bedrooms,
                 bathrooms=data.bathrooms,
@@ -221,6 +292,7 @@ class ApartmentService:
                 monthly_rent=float(data.monthly_rent),
                 occupancy_status=data.status,
                 description=data.description,
+                is_student_only=data.is_student_only,
             )
 
     def delete_apartment(self, apartment_id: int) -> None:

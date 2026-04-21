@@ -105,6 +105,11 @@ class MainWindow(QMainWindow):
             ctrl = ApartmentController(user=self._user)
             self._controllers["Apartments"] = ctrl
             return ctrl.get_view()
+        if screen == "Leases":
+            from src.controllers.lease_controller import LeaseController
+            ctrl = LeaseController(user=self._user)
+            self._controllers["Leases"] = ctrl
+            return ctrl.get_view()
         placeholder = QLabel(f"{screen}\n\nComing soon")
         placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
         return placeholder

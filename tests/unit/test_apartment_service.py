@@ -1,12 +1,18 @@
 from __future__ import annotations
 
+import sys
+import types
 from decimal import Decimal
 from types import SimpleNamespace
 
 import pytest
 
+_fake_session_manager = types.ModuleType("src.database.session_manager")
+_fake_session_manager.get_session = lambda: None
+sys.modules.setdefault("src.database.session_manager", _fake_session_manager)
+
 import src.services.apartment_service as apartment_service_module
-from src.core.exceptions import NotFoundError, OperationNotAllowedError
+from src.core.exceptions import DuplicateError, NotFoundError, OperationNotAllowedError, ValidationError
 from src.services.apartment_service import ApartmentData
 from src.services.apartment_service import ApartmentService
 
@@ -26,6 +32,9 @@ class _FakeRepo:
         self.created_payload = None
         self.updated_payload = None
         self.deleted_id = None
+        self.city_exists_result = False
+        self.apartment_type_id_result = None
+
 
     def list_cities(self):
         return [(1, "Bristol"), (2, "Cardiff")]
@@ -35,8 +44,14 @@ class _FakeRepo:
         return mapping.get(address_id)
 
     def get_apartment_type_id(self, code):
+        if self.apartment_type_id_result is not None:
+            return self.apartment_type_id_result
         mapping = {"ONE_BED": 11, "TWO_BED": 12}
         return mapping.get(code)
+
+    def create_apartment_type(self, code, description=None):
+        self.created_type = (code, description)
+        return 77
 
     def get_default_office_id(self):
         return 5
@@ -44,8 +59,18 @@ class _FakeRepo:
     def get_or_create_address(self, line1, city):
         return 100
 
+    def city_exists(self, _city):
+        return self.city_exists_result
+
+    def create_city(self, city):
+        self.created_city = city
+        return 66
+
     def get_or_create_building(self, office_id, address_id, building_name):
         return 200
+
+    def generate_apartment_number(self, _building_id):
+        return "AUTO-001"
 
     def filter(self, **_kwargs):
         return self._apartments
@@ -139,6 +164,38 @@ def test_create_apartment_returns_new_id(monkeypatch):
     assert fake_repo.created_payload["apartment_number"] == "A-101"
 
 
+def test_create_apartment_allows_blank_unit_and_building(monkeypatch):
+    service = ApartmentService()
+    fake_repo = _FakeRepo()
+    data = _sample_apartment_data()
+    data.unit_number = ""
+    data.building_name = ""
+    data.is_student_only = True
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    apartment_id = service.create_apartment(data)
+
+    assert apartment_id == 999
+    assert fake_repo.created_payload is not None
+    assert fake_repo.created_payload["apartment_number"] == "AUTO-001"
+    assert fake_repo.created_payload["is_student_only"] is True
+
+
+def test_create_apartment_requires_address(monkeypatch):
+    service = ApartmentService()
+    fake_repo = _FakeRepo()
+    data = _sample_apartment_data()
+    data.address_line = "   "
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    with pytest.raises(ValidationError):
+        service.create_apartment(data)
+
+
 def test_update_apartment_updates_existing_record(monkeypatch):
     service = ApartmentService()
     existing = SimpleNamespace(
@@ -209,3 +266,72 @@ def test_get_cities_returns_id_name_tuples(monkeypatch):
     result = service.get_cities()
 
     assert result == [(1, "Bristol"), (2, "Cardiff")]
+
+
+def test_global_settings_permission_for_roles():
+    service = ApartmentService()
+
+    assert service.can_manage_global_settings("admin") is True
+    assert service.can_manage_global_settings("manager") is True
+    assert service.can_manage_global_settings("front-desk") is False
+
+
+def test_add_city_requires_admin_or_manager(monkeypatch):
+    service = ApartmentService()
+    fake_repo = _FakeRepo()
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    with pytest.raises(OperationNotAllowedError):
+        service.add_city("Leeds", user_role="front-desk")
+
+
+def test_add_city_creates_new_city(monkeypatch):
+    service = ApartmentService()
+    fake_repo = _FakeRepo()
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    city = service.add_city("Leeds", user_role="manager")
+
+    assert city == (66, "Leeds")
+    assert fake_repo.created_city == "Leeds"
+
+
+def test_add_city_rejects_duplicate(monkeypatch):
+    service = ApartmentService()
+    fake_repo = _FakeRepo()
+    fake_repo.city_exists_result = True
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    with pytest.raises(DuplicateError):
+        service.add_city("Bristol", user_role="admin")
+
+
+def test_add_apartment_type_creates_type(monkeypatch):
+    service = ApartmentService()
+    fake_repo = _FakeRepo()
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    result = service.add_apartment_type("four bed", user_role="admin")
+
+    assert result == (77, "FOUR_BED")
+    assert fake_repo.created_type[0] == "FOUR_BED"
+
+
+def test_add_status_option_validates_enum_and_role():
+    service = ApartmentService()
+
+    with pytest.raises(OperationNotAllowedError):
+        service.add_status_option("AVAILABLE", user_role="finance")
+
+    with pytest.raises(ValidationError):
+        service.add_status_option("NEW_STATUS", user_role="admin")
+
+    assert service.add_status_option("maintenance", user_role="manager") == "MAINTENANCE"

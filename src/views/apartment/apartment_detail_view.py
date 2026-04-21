@@ -13,6 +13,13 @@ from PySide6.QtWidgets import (
 from src.core.enums import ApartmentStatus, ApartmentType
 from src.services.apartment_service import ApartmentData
 
+_APARTMENT_TYPE_LABELS: dict[str, str] = {
+    "APARTMENT": "Apartment",
+    "FLAT_SHARED": "Flat Shared",
+    "FLAT": "Flat",
+    "STUDIO": "Studio",
+}
+
 
 class ApartmentDetailView(QDialog):
     """Read-only display of a single apartment's details."""
@@ -56,6 +63,8 @@ class ApartmentDetailView(QDialog):
 
 
 def _type_label(value: str) -> str:
+    if value in _APARTMENT_TYPE_LABELS:
+        return _APARTMENT_TYPE_LABELS[value]
     try:
         return ApartmentType(value).label
     except ValueError:

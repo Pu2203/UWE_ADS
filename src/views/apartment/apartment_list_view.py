@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.core.enums import ApartmentStatus, ApartmentType
+from src.core.enums import ApartmentStatus
 from src.services.apartment_service import ApartmentRow
 
 _STATUS_COLORS: dict[str, QColor] = {
@@ -24,6 +24,20 @@ _STATUS_COLORS: dict[str, QColor] = {
     "OCCUPIED": QColor("#cce5ff"),
     "MAINTENANCE": QColor("#fff3cd"),
     "INACTIVE": QColor("#f5f5f5"),
+}
+
+_APARTMENT_TYPE_OPTIONS: list[tuple[str, str]] = [
+    ("Apartment", "APARTMENT"),
+    ("Flat Shared", "FLAT_SHARED"),
+    ("Flat", "FLAT"),
+    ("Studio", "STUDIO"),
+]
+
+_APARTMENT_TYPE_LABELS: dict[str, str] = {
+    "APARTMENT": "Apartment",
+    "FLAT_SHARED": "Flat Shared",
+    "FLAT": "Flat",
+    "STUDIO": "Studio",
 }
 
 _COLUMNS = [
@@ -75,8 +89,8 @@ class ApartmentListView(QWidget):
         self._type_combo = QComboBox()
         self._type_combo.setMinimumWidth(130)
         self._type_combo.addItem("All Types", userData=None)
-        for apt_type in ApartmentType:
-            self._type_combo.addItem(apt_type.label, userData=apt_type.value)
+        for label, code in _APARTMENT_TYPE_OPTIONS:
+            self._type_combo.addItem(label, userData=code)
         self._type_combo.currentIndexChanged.connect(self._emit_filter)
         filter_bar.addWidget(QLabel("Type:"))
         filter_bar.addWidget(self._type_combo)
@@ -223,10 +237,7 @@ class ApartmentListView(QWidget):
 # ── Pure helpers ────────────────────────────────────────────────────────────
 
 def _type_label(value: str) -> str:
-    try:
-        return ApartmentType(value).label
-    except ValueError:
-        return value or "—"
+    return _APARTMENT_TYPE_LABELS.get(value, value or "—")
 
 
 def _status_label(value: str) -> str:

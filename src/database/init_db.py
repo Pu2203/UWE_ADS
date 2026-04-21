@@ -23,11 +23,10 @@ ROLE_SEEDS = [
 ]
 
 APARTMENT_TYPE_SEEDS = [
-    ("STUDIO", "Studio apartment"),
-    ("ONE_BED", "1 bedroom apartment"),
-    ("TWO_BED", "2 bedroom apartment"),
-    ("THREE_BED", "3 bedroom apartment"),
-    ("PENTHOUSE", "Penthouse apartment"),
+    ("APARTMENT", "Apartment"),
+    ("FLAT_SHARED", "Flat Shared"),
+    ("FLAT", "Flat"),
+    ("STUDIO", "Studio"),
 ]
 
 
@@ -92,6 +91,25 @@ def _apply_schema() -> None:
     with engine.begin() as connection:
         for statement in statements:
             connection.execute(text(statement))
+
+        has_student_only_column = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'apartment' "
+                    "AND column_name = 'is_student_only'"
+                )
+            ).scalar_one()
+        )
+        if not has_student_only_column:
+            connection.execute(
+                text(
+                    "ALTER TABLE apartment "
+                    "ADD COLUMN is_student_only BOOLEAN NOT NULL DEFAULT FALSE "
+                    "AFTER max_tenants"
+                )
+            )
 
 
 def init_db() -> None:
@@ -189,15 +207,15 @@ def seed_data() -> None:
             },
         ).scalar_one()
 
-        two_bed_id = session.execute(
-            text("SELECT id FROM apartment_type WHERE code = 'TWO_BED' LIMIT 1")
+        apartment_type_id = session.execute(
+            text("SELECT id FROM apartment_type WHERE code = 'APARTMENT' LIMIT 1")
         ).scalar_one()
 
         session.execute(
             text(
                 "INSERT INTO apartment "
-                "(building_id, apartment_number, apartment_type_id, bedrooms, bathrooms, floor, furnishing_type, parking_type, council_tax_band, square_feet, max_tenants, occupancy_status, monthly_rent, description) "
-                "SELECT :building_id, :apartment_number, :apartment_type_id, :bedrooms, :bathrooms, :floor, :furnishing_type, :parking_type, :council_tax_band, :square_feet, :max_tenants, :occupancy_status, :monthly_rent, :description "
+                "(building_id, apartment_number, apartment_type_id, bedrooms, bathrooms, floor, furnishing_type, parking_type, council_tax_band, square_feet, max_tenants, is_student_only, occupancy_status, monthly_rent, description) "
+                "SELECT :building_id, :apartment_number, :apartment_type_id, :bedrooms, :bathrooms, :floor, :furnishing_type, :parking_type, :council_tax_band, :square_feet, :max_tenants, :is_student_only, :occupancy_status, :monthly_rent, :description "
                 "WHERE NOT EXISTS ("
                 "SELECT 1 FROM apartment WHERE building_id = :building_id AND apartment_number = :apartment_number"
                 ")"
@@ -205,7 +223,7 @@ def seed_data() -> None:
             {
                 "building_id": int(building_id),
                 "apartment_number": "A-101",
-                "apartment_type_id": int(two_bed_id),
+                "apartment_type_id": int(apartment_type_id),
                 "bedrooms": 2,
                 "bathrooms": 1,
                 "floor": 1,
@@ -214,6 +232,7 @@ def seed_data() -> None:
                 "council_tax_band": "C",
                 "square_feet": 780,
                 "max_tenants": 2,
+                "is_student_only": False,
                 "occupancy_status": "AVAILABLE",
                 "monthly_rent": 1200.00,
                 "description": "Demo two-bedroom apartment",

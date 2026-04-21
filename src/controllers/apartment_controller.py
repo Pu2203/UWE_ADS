@@ -53,7 +53,14 @@ class ApartmentController:
 
     def _on_add(self) -> None:
         cities = self._service.get_cities()
-        dialog = ApartmentFormView(cities=cities, parent=self._view)
+        dialog = ApartmentFormView(
+            cities=cities,
+            allow_global_settings=self._service.can_manage_global_settings(self._user.role),
+            on_add_city=self._add_city_setting,
+            on_add_type=self._add_type_setting,
+            on_add_status=self._add_status_setting,
+            parent=self._view,
+        )
         if dialog.exec() == QDialog.DialogCode.Accepted:
             data = dialog.get_data()
             try:
@@ -69,7 +76,15 @@ class ApartmentController:
             QMessageBox.warning(self._view, "Not Found", str(exc))
             return
         cities = self._service.get_cities()
-        dialog = ApartmentFormView(cities=cities, apartment=apartment, parent=self._view)
+        dialog = ApartmentFormView(
+            cities=cities,
+            apartment=apartment,
+            allow_global_settings=self._service.can_manage_global_settings(self._user.role),
+            on_add_city=self._add_city_setting,
+            on_add_type=self._add_type_setting,
+            on_add_status=self._add_status_setting,
+            parent=self._view,
+        )
         if dialog.exec() == QDialog.DialogCode.Accepted:
             data = dialog.get_data()
             try:
@@ -109,3 +124,12 @@ class ApartmentController:
             search=search or None,
         )
         self._view.load_data(rows)
+
+    def _add_city_setting(self, city_name: str) -> tuple[int, str]:
+        return self._service.add_city(city_name, self._user.role)
+
+    def _add_type_setting(self, type_code: str) -> tuple[int, str]:
+        return self._service.add_apartment_type(type_code, self._user.role)
+
+    def _add_status_setting(self, status_code: str) -> str:
+        return self._service.add_status_option(status_code, self._user.role)

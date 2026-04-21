@@ -50,6 +50,8 @@ Run these commands from the project root:
 	- This applies the full normalized schema from database/schema.sql
 	- Then inserts baseline address, office, apartment types, building, apartment, role, and admin employee/account records
 7. Review demo role accounts in docs/user_guide/demo_accounts.txt
+8. Run lease service unit tests:
+	pytest tests/unit/test_lease_service.py -q
 
 Expected Local Artifacts After First Run
 1. outputs/logs/app.log

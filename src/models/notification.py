@@ -2,26 +2,27 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, Enum, JSON, String, func
-from sqlalchemy.orm import Mapped, mapped_column
 
-from src.models.base import Base
+class Notification:
+	def __init__(
+		self,
+		notification_id: str,
+		message: str,
+		notification_type: str,
+		date_created: datetime,
+		is_read: bool = False,
+	) -> None:
+		self._notification_id = notification_id
+		self._message = message
+		self._notification_type = notification_type
+		self._date_created = date_created
+		self._is_read = is_read
 
+	def send_to_tenant(self, tenant_id: int) -> None:
+		_ = tenant_id
 
-class Notification(Base):
-	__tablename__ = "notification"
+	def send_to_employee(self, employee_id: int) -> None:
+		_ = employee_id
 
-	notification_id: Mapped[int] = mapped_column(primary_key=True)
-	channel: Mapped[str] = mapped_column(
-		Enum("EMAIL", "SMS", "LETTER", "IN_APP", name="notification_channel_enum"),
-		nullable=False,
-	)
-	template_code: Mapped[str] = mapped_column(String(80), nullable=False)
-	payload_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
-	sent_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
-	delivery_status: Mapped[str] = mapped_column(
-		Enum("PENDING", "SENT", "FAILED", name="notification_delivery_status_enum"),
-		nullable=False,
-		default="PENDING",
-	)
-	created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+	def mark_as_read(self) -> None:
+		self._is_read = True

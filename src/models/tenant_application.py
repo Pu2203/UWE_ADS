@@ -13,7 +13,7 @@ class TenantApplication(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     office_id: Mapped[int] = mapped_column(ForeignKey("office.id"), nullable=False)
-    unit_type_id: Mapped[int] = mapped_column(ForeignKey("unit_type.id"), nullable=False)
+    apartment_type_id: Mapped[int] = mapped_column(ForeignKey("apartment_type.id"), nullable=False)
     full_name: Mapped[str] = mapped_column(String(150), nullable=False)
     email: Mapped[str] = mapped_column(String(150), nullable=False)
     phone_no: Mapped[str | None] = mapped_column(String(30), nullable=True)

@@ -3,29 +3,36 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-from sqlalchemy import CheckConstraint, Date, Enum, ForeignKey, Numeric
-from sqlalchemy.orm import Mapped, mapped_column
 
-from src.models.base import Base
+class LeaseAgreement:
+    def __init__(
+        self,
+        lease_id: int,
+        start_date: date,
+        end_date: date,
+        monthly_rent: Decimal,
+        available_from: date | None,
+        deposit_amount: Decimal,
+        minimum_lease_month: int,
+        bills_included: bool,
+        lease_status: str,
+    ) -> None:
+        self._lease_id = lease_id
+        self._start_date = start_date
+        self._end_date = end_date
+        self._monthly_rent = monthly_rent
+        self._available_from = available_from
+        self._deposit_amount = deposit_amount
+        self._minimum_lease_month = minimum_lease_month
+        self._bills_included = bills_included
+        self._lease_status = lease_status
 
+    def calculate_early_termination_penalty(self) -> Decimal:
+        return self._monthly_rent * Decimal("0.05")
 
-class LeaseAgreement(Base):
-    __tablename__ = "lease_agreement"
-    __table_args__ = (
-        CheckConstraint("end_date > start_date", name="chk_lease_dates"),
-        CheckConstraint("monthly_rent >= 0", name="chk_lease_monthly_rent"),
-        CheckConstraint("deposit_required >= 0", name="chk_lease_deposit_required"),
-    )
+    def renew(self, end_date: date) -> None:
+        self._end_date = end_date
+        self._lease_status = "ACTIVE"
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenant.id"), nullable=False)
-    apartment_unit_id: Mapped[int] = mapped_column(ForeignKey("apartment_unit.id"), nullable=False)
-    start_date: Mapped[date] = mapped_column(Date, nullable=False)
-    end_date: Mapped[date] = mapped_column(Date, nullable=False)
-    monthly_rent: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False)
-    deposit_required: Mapped[Decimal] = mapped_column(Numeric(10, 2), nullable=False, default=Decimal("0.00"))
-    status: Mapped[str] = mapped_column(
-        Enum("PENDING", "ACTIVE", "ENDED", "TERMINATED", name="lease_status_enum"),
-        nullable=False,
-        default="PENDING",
-    )
+    def terminate(self) -> None:
+        self._lease_status = "TERMINATED"

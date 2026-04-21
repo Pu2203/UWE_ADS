@@ -38,9 +38,15 @@ class ApartmentDetailView(QDialog):
         row("Type", _type_label(data.apartment_type))
         row("Bedrooms", str(data.bedrooms))
         row("Bathrooms", str(data.bathrooms))
+        row("Floor", str(data.floor) if data.floor is not None else "—")
+        row("Max Tenants", str(data.max_tenants))
+        row("Furnishing Type", data.furnishing_type or "—")
+        row("Parking Type", data.parking_type or "—")
+        row("Council Tax Band", data.council_tax_band or "—")
         row("Floor Area", f"{data.square_feet:,} sq ft")
         row("Monthly Rent", f"£{data.monthly_rent:,.2f}")
         row("Status", _status_label(data.status))
+        row("Description", data.description or "—")
 
         layout.addLayout(form)
 

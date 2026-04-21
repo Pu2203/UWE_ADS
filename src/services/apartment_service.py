@@ -20,6 +20,35 @@ class ApartmentData:
     square_feet: int
     monthly_rent: Decimal
     status: str
+    floor: int | None = None
+    furnishing_type: str | None = None
+    parking_type: str | None = None
+    council_tax_band: str | None = None
+    max_tenants: int = 1
+    description: str | None = None
+
+    @property
+    def apartment_num(self) -> str:
+        return self.unit_number
+
+    @property
+    def property_type(self) -> str:
+        return self.apartment_type
+
+    @property
+    def max_tenant(self) -> int:
+        return self.max_tenants
+
+    @property
+    def price(self) -> Decimal:
+        return self.monthly_rent
+
+    @property
+    def occupancy_status(self) -> str:
+        return self.status
+
+    def is_available(self) -> bool:
+        return self.status == "AVAILABLE"
 
 
 @dataclass
@@ -34,6 +63,35 @@ class ApartmentRow:
     square_feet: int
     monthly_rent: Decimal
     status: str
+    floor: int | None = None
+    furnishing_type: str | None = None
+    parking_type: str | None = None
+    council_tax_band: str | None = None
+    max_tenants: int = 1
+    description: str | None = None
+
+    @property
+    def apartment_num(self) -> str:
+        return self.unit_number
+
+    @property
+    def property_type(self) -> str:
+        return self.apartment_type
+
+    @property
+    def max_tenant(self) -> int:
+        return self.max_tenants
+
+    @property
+    def price(self) -> Decimal:
+        return self.monthly_rent
+
+    @property
+    def occupancy_status(self) -> str:
+        return self.status
+
+    def is_available(self) -> bool:
+        return self.status == "AVAILABLE"
 
 class ApartmentService:
     def list_apartments(
@@ -61,9 +119,15 @@ class ApartmentService:
                     apartment_type=a.apartment_type_code,
                     bedrooms=a.bedrooms,
                     bathrooms=a.bathrooms,
+                    floor=a.floor,
+                    furnishing_type=a.furnishing_type,
+                    parking_type=a.parking_type,
+                    council_tax_band=a.council_tax_band,
                     square_feet=int(a.square_feet or 0),
+                    max_tenants=a.max_tenants,
                     monthly_rent=Decimal(str(a.monthly_rent)),
                     status=a.occupancy_status,
+                    description=a.description,
                 )
                 for a in apartments
             ]
@@ -84,9 +148,15 @@ class ApartmentService:
                 apartment_type=a.apartment_type_code,
                 bedrooms=a.bedrooms,
                 bathrooms=a.bathrooms,
+                floor=a.floor,
+                furnishing_type=a.furnishing_type,
+                parking_type=a.parking_type,
+                council_tax_band=a.council_tax_band,
                 square_feet=int(a.square_feet or 0),
+                max_tenants=a.max_tenants,
                 monthly_rent=Decimal(str(a.monthly_rent)),
                 status=a.occupancy_status,
+                description=a.description,
             )
 
     def get_cities(self) -> list[tuple[int, str]]:
@@ -113,12 +183,17 @@ class ApartmentService:
                 building_id=building_id,
                 apartment_type_id=apartment_type_id,
                 apartment_number=data.unit_number,
-                floor=None,
+                floor=data.floor,
                 bedrooms=data.bedrooms,
                 bathrooms=data.bathrooms,
+                furnishing_type=data.furnishing_type,
+                parking_type=data.parking_type,
+                council_tax_band=data.council_tax_band,
                 square_feet=float(data.square_feet),
+                max_tenants=data.max_tenants,
                 monthly_rent=float(data.monthly_rent),
                 occupancy_status=data.status,
+                description=data.description,
             )
 
     def update_apartment(self, apartment_id: int, data: ApartmentData) -> None:
@@ -135,12 +210,17 @@ class ApartmentService:
                 apartment_id=apartment_id,
                 apartment_type_id=apartment_type_id,
                 apartment_number=data.unit_number,
-                floor=existing.floor,
+                floor=data.floor if data.floor is not None else existing.floor,
                 bedrooms=data.bedrooms,
                 bathrooms=data.bathrooms,
+                furnishing_type=data.furnishing_type,
+                parking_type=data.parking_type,
+                council_tax_band=data.council_tax_band,
                 square_feet=float(data.square_feet),
+                max_tenants=data.max_tenants,
                 monthly_rent=float(data.monthly_rent),
                 occupancy_status=data.status,
+                description=data.description,
             )
 
     def delete_apartment(self, apartment_id: int) -> None:

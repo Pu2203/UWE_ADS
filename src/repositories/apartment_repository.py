@@ -15,9 +15,14 @@ class ApartmentRecord:
     floor: int | None
     bedrooms: int
     bathrooms: int
+    furnishing_type: str | None
+    parking_type: str | None
+    council_tax_band: str | None
     square_feet: float | None
+    max_tenants: int
     monthly_rent: float
     occupancy_status: str
+    description: str | None
     building_name: str
     line1: str
     city: str
@@ -42,13 +47,6 @@ class ApartmentRepository:
         if row is None:
             return None
         return int(row.id)
-
-    # Backward-compatible method names for existing callers.
-    def list_unit_types(self) -> list[tuple[int, str]]:
-        return self.list_apartment_types()
-
-    def get_unit_type_id(self, code: str) -> int | None:
-        return self.get_apartment_type_id(code)
 
     def list_cities(self) -> list[tuple[int, str]]:
         rows = self._session.execute(
@@ -122,7 +120,8 @@ class ApartmentRepository:
     ) -> list[ApartmentRecord]:
         query = (
             "SELECT ap.id, ap.building_id, ap.apartment_type_id, ap.apartment_number, ap.floor, "
-            "ap.bedrooms, ap.bathrooms, ap.square_feet, ap.monthly_rent, ap.occupancy_status, "
+            "ap.bedrooms, ap.bathrooms, ap.furnishing_type, ap.parking_type, ap.council_tax_band, "
+            "ap.square_feet, ap.max_tenants, ap.monthly_rent, ap.occupancy_status, ap.description, "
             "b.building_name, a.line1, a.city, at.code AS apartment_type_code "
             "FROM apartment ap "
             "JOIN building b ON b.id = ap.building_id "
@@ -155,9 +154,14 @@ class ApartmentRepository:
                 floor=int(r.floor) if r.floor is not None else None,
                 bedrooms=int(r.bedrooms),
                 bathrooms=int(r.bathrooms),
+                furnishing_type=str(r.furnishing_type) if r.furnishing_type is not None else None,
+                parking_type=str(r.parking_type) if r.parking_type is not None else None,
+                council_tax_band=str(r.council_tax_band) if r.council_tax_band is not None else None,
                 square_feet=float(r.square_feet) if r.square_feet is not None else None,
+                max_tenants=int(r.max_tenants),
                 monthly_rent=float(r.monthly_rent),
                 occupancy_status=str(r.occupancy_status),
+                description=str(r.description) if r.description is not None else None,
                 building_name=str(r.building_name),
                 line1=str(r.line1),
                 city=str(r.city),
@@ -170,7 +174,8 @@ class ApartmentRepository:
         rows = self._session.execute(
             text(
                 "SELECT ap.id, ap.building_id, ap.apartment_type_id, ap.apartment_number, ap.floor, "
-                "ap.bedrooms, ap.bathrooms, ap.square_feet, ap.monthly_rent, ap.occupancy_status, "
+                "ap.bedrooms, ap.bathrooms, ap.furnishing_type, ap.parking_type, ap.council_tax_band, "
+                "ap.square_feet, ap.max_tenants, ap.monthly_rent, ap.occupancy_status, ap.description, "
                 "b.building_name, a.line1, a.city, at.code AS apartment_type_code "
                 "FROM apartment ap "
                 "JOIN building b ON b.id = ap.building_id "
@@ -191,9 +196,14 @@ class ApartmentRepository:
             floor=int(r.floor) if r.floor is not None else None,
             bedrooms=int(r.bedrooms),
             bathrooms=int(r.bathrooms),
+            furnishing_type=str(r.furnishing_type) if r.furnishing_type is not None else None,
+            parking_type=str(r.parking_type) if r.parking_type is not None else None,
+            council_tax_band=str(r.council_tax_band) if r.council_tax_band is not None else None,
             square_feet=float(r.square_feet) if r.square_feet is not None else None,
+            max_tenants=int(r.max_tenants),
             monthly_rent=float(r.monthly_rent),
             occupancy_status=str(r.occupancy_status),
+            description=str(r.description) if r.description is not None else None,
             building_name=str(r.building_name),
             line1=str(r.line1),
             city=str(r.city),
@@ -208,15 +218,20 @@ class ApartmentRepository:
         floor: int | None,
         bedrooms: int,
         bathrooms: int,
+        furnishing_type: str | None,
+        parking_type: str | None,
+        council_tax_band: str | None,
         square_feet: float,
+        max_tenants: int,
         monthly_rent: float,
         occupancy_status: str,
+        description: str | None,
     ) -> int:
         self._session.execute(
             text(
                 "INSERT INTO apartment "
-                "(building_id, apartment_type_id, apartment_number, floor, bedrooms, bathrooms, square_feet, monthly_rent, occupancy_status) "
-                "VALUES (:building_id, :apartment_type_id, :apartment_number, :floor, :bedrooms, :bathrooms, :square_feet, :monthly_rent, :occupancy_status)"
+                "(building_id, apartment_type_id, apartment_number, floor, bedrooms, bathrooms, furnishing_type, parking_type, council_tax_band, square_feet, max_tenants, monthly_rent, occupancy_status, description) "
+                "VALUES (:building_id, :apartment_type_id, :apartment_number, :floor, :bedrooms, :bathrooms, :furnishing_type, :parking_type, :council_tax_band, :square_feet, :max_tenants, :monthly_rent, :occupancy_status, :description)"
             ),
             {
                 "building_id": building_id,
@@ -225,9 +240,14 @@ class ApartmentRepository:
                 "floor": floor,
                 "bedrooms": bedrooms,
                 "bathrooms": bathrooms,
+                "furnishing_type": furnishing_type,
+                "parking_type": parking_type,
+                "council_tax_band": council_tax_band,
                 "square_feet": square_feet,
+                "max_tenants": max_tenants,
                 "monthly_rent": monthly_rent,
                 "occupancy_status": occupancy_status,
+                "description": description,
             },
         )
         new_id = self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one()
@@ -241,15 +261,21 @@ class ApartmentRepository:
         floor: int | None,
         bedrooms: int,
         bathrooms: int,
+        furnishing_type: str | None,
+        parking_type: str | None,
+        council_tax_band: str | None,
         square_feet: float,
+        max_tenants: int,
         monthly_rent: float,
         occupancy_status: str,
+        description: str | None,
     ) -> None:
         self._session.execute(
             text(
                 "UPDATE apartment "
                 "SET apartment_type_id = :apartment_type_id, apartment_number = :apartment_number, floor = :floor, "
-                "bedrooms = :bedrooms, bathrooms = :bathrooms, square_feet = :square_feet, monthly_rent = :monthly_rent, occupancy_status = :occupancy_status "
+                "bedrooms = :bedrooms, bathrooms = :bathrooms, furnishing_type = :furnishing_type, parking_type = :parking_type, council_tax_band = :council_tax_band, "
+                "square_feet = :square_feet, max_tenants = :max_tenants, monthly_rent = :monthly_rent, occupancy_status = :occupancy_status, description = :description "
                 "WHERE id = :id"
             ),
             {
@@ -259,9 +285,14 @@ class ApartmentRepository:
                 "floor": floor,
                 "bedrooms": bedrooms,
                 "bathrooms": bathrooms,
+                "furnishing_type": furnishing_type,
+                "parking_type": parking_type,
+                "council_tax_band": council_tax_band,
                 "square_feet": square_feet,
+                "max_tenants": max_tenants,
                 "monthly_rent": monthly_rent,
                 "occupancy_status": occupancy_status,
+                "description": description,
             },
         )
 

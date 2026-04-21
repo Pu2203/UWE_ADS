@@ -1,6 +1,6 @@
 from src.models.account import Account
 from src.models.address import Address
-from src.models.apartment_unit import ApartmentUnit
+from src.models.apartment import Apartment
 from src.models.attachment import Attachment
 from src.models.audit_log import AuditLog
 from src.models.base import Base
@@ -33,7 +33,6 @@ from src.models.work_log import WorkLog
 from src.models.work_order import WorkOrder
 
 # Backward-compatible aliases used in existing modules.
-Apartment = ApartmentUnit
 Lease = LeaseAgreement
 User = Account
 
@@ -41,7 +40,6 @@ __all__ = [
     "Account",
     "Address",
     "Apartment",
-    "ApartmentUnit",
     "Attachment",
     "AuditLog",
     "Base",

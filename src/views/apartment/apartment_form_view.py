@@ -77,6 +77,32 @@ class ApartmentFormView(QDialog):
         self._bathrooms_spin.setValue(1)
         form.addRow("Bathrooms", self._bathrooms_spin)
 
+        self._floor_spin = QSpinBox()
+        self._floor_spin.setRange(-5, 120)
+        self._floor_spin.setValue(0)
+        form.addRow("Floor", self._floor_spin)
+
+        self._max_tenants_spin = QSpinBox()
+        self._max_tenants_spin.setRange(1, 20)
+        self._max_tenants_spin.setValue(1)
+        form.addRow("Max Tenants", self._max_tenants_spin)
+
+        self._furnishing_input = QLineEdit()
+        self._furnishing_input.setPlaceholderText("e.g. Furnished")
+        form.addRow("Furnishing Type", self._furnishing_input)
+
+        self._parking_input = QLineEdit()
+        self._parking_input.setPlaceholderText("e.g. Allocated")
+        form.addRow("Parking Type", self._parking_input)
+
+        self._council_tax_input = QLineEdit()
+        self._council_tax_input.setPlaceholderText("e.g. C")
+        form.addRow("Council Tax Band", self._council_tax_input)
+
+        self._description_input = QLineEdit()
+        self._description_input.setPlaceholderText("Short description")
+        form.addRow("Description", self._description_input)
+
         self._sqft_spin = QSpinBox()
         self._sqft_spin.setRange(100, 99999)
         self._sqft_spin.setSuffix(" sq ft")
@@ -125,6 +151,12 @@ class ApartmentFormView(QDialog):
 
         self._bedrooms_spin.setValue(data.bedrooms)
         self._bathrooms_spin.setValue(data.bathrooms)
+        self._floor_spin.setValue(data.floor or 0)
+        self._max_tenants_spin.setValue(data.max_tenants)
+        self._furnishing_input.setText(data.furnishing_type or "")
+        self._parking_input.setText(data.parking_type or "")
+        self._council_tax_input.setText(data.council_tax_band or "")
+        self._description_input.setText(data.description or "")
         self._sqft_spin.setValue(data.square_feet)
         self._rent_spin.setValue(float(data.monthly_rent))
 
@@ -162,7 +194,13 @@ class ApartmentFormView(QDialog):
             apartment_type=self._type_combo.currentData(),
             bedrooms=self._bedrooms_spin.value(),
             bathrooms=self._bathrooms_spin.value(),
+            floor=self._floor_spin.value(),
+            furnishing_type=self._furnishing_input.text().strip() or None,
+            parking_type=self._parking_input.text().strip() or None,
+            council_tax_band=self._council_tax_input.text().strip() or None,
             square_feet=self._sqft_spin.value(),
+            max_tenants=self._max_tenants_spin.value(),
             monthly_rent=Decimal(str(self._rent_spin.value())),
             status=self._status_combo.currentData(),
+            description=self._description_input.text().strip() or None,
         )

@@ -90,9 +90,15 @@ def test_list_apartments_maps_repo_entities_to_rows(monkeypatch):
             apartment_type_code="ONE_BED",
             bedrooms=2,
             bathrooms=1,
+            floor=3,
+            furnishing_type="Furnished",
+            parking_type="Allocated",
+            council_tax_band="C",
             square_feet=560,
+            max_tenants=2,
             monthly_rent=900,
             occupancy_status="AVAILABLE",
+            description="Sample apartment",
         )
     ]
     fake_repo = _FakeRepo(apartments=fake_entities)
@@ -146,8 +152,13 @@ def test_update_apartment_updates_existing_record(monkeypatch):
         apartment_number="OLD",
         bedrooms=1,
         bathrooms=1,
+        furnishing_type=None,
+        parking_type=None,
+        council_tax_band=None,
         square_feet=300,
+        max_tenants=1,
         monthly_rent=500,
+        description=None,
     )
     fake_repo = _FakeRepo(apartment=existing)
 

@@ -1,26 +1,23 @@
 from __future__ import annotations
 
-from datetime import datetime
-
-from sqlalchemy import DateTime, ForeignKey, String, Text, func
-from sqlalchemy.orm import Mapped, mapped_column, relationship
-
-from src.models.base import Base
+from datetime import date
 
 
-class Complaint(Base):
-    __tablename__ = "complaints"
+class Complaint:
+    def __init__(
+        self,
+        complaint_id: int,
+        description: str,
+        date_submitted: date,
+        complaint_status: str,
+    ) -> None:
+        self._complaint_id = complaint_id
+        self._description = description
+        self._date_submitted = date_submitted
+        self._complaint_status = complaint_status
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenants.id"), nullable=False)
-    apartment_id: Mapped[int] = mapped_column(ForeignKey("apartments.id"), nullable=False)
-    subject: Mapped[str] = mapped_column(String(160), nullable=False)
-    description: Mapped[str] = mapped_column(Text, nullable=False)
-    status: Mapped[str] = mapped_column(String(30), default="open", nullable=False)
-    filed_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), nullable=False
-    )
-    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    def update_status(self, status: str) -> None:
+        self._complaint_status = status
 
-    tenant = relationship("Tenant", back_populates="complaints")
-    apartment = relationship("Apartment", back_populates="complaints")
+    def close_complaint(self) -> None:
+        self._complaint_status = "CLOSED"

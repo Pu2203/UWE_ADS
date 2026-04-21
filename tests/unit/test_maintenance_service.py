@@ -35,6 +35,7 @@ class _FakeRepo:
             11: self._request_record(11, "SCHEDULED"),
             12: self._request_record(12, "IN_PROGRESS"),
             13: self._request_record(13, "RESOLVED"),
+            14: self._request_record(14, "CLOSED"),
         }
         self.work_orders: dict[int, SimpleNamespace] = {
             100: SimpleNamespace(
@@ -62,6 +63,7 @@ class _FakeRepo:
         self.updated_work_order_status = None
         self.work_log_payload = None
         self.has_open_work_orders_result = False
+        self.employee_has_schedule_conflict_result = False
 
     @staticmethod
     def _request_record(request_id: int, status: str) -> SimpleNamespace:
@@ -122,6 +124,14 @@ class _FakeRepo:
         work_order = self.work_orders.get(work_order_id)
         if work_order is not None:
             work_order.status = status
+
+    def employee_has_schedule_conflict(
+        self,
+        assigned_to_employee_id: int,
+        scheduled_start,
+        scheduled_end,
+    ) -> bool:
+        return self.employee_has_schedule_conflict_result
 
     def has_open_work_orders(self, _request_id: int) -> bool:
         return self.has_open_work_orders_result
@@ -196,6 +206,25 @@ def test_schedule_request_creates_work_order_and_updates_status(monkeypatch):
     assert fake_repo.updated_request_schedule is not None
     assert fake_repo.updated_request_schedule["request_status"] == "SCHEDULED"
     assert fake_repo.created_work_order_payload is not None
+
+
+def test_schedule_request_rejects_staff_conflict(monkeypatch):
+    service = MaintenanceService()
+    fake_repo = _FakeRepo()
+    fake_repo.employee_has_schedule_conflict_result = True
+
+    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+
+    with pytest.raises(OperationNotAllowedError):
+        service.schedule_request(
+            ScheduleMaintenanceData(
+                request_id=10,
+                assigned_to_employee_id=7,
+                scheduled_start=datetime.now() + timedelta(hours=1),
+                scheduled_end=datetime.now() + timedelta(hours=3),
+            )
+        )
 
 
 def test_start_work_order_updates_request_and_work_order(monkeypatch):

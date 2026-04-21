@@ -114,6 +114,18 @@ class MaintenanceService:
                 raise NotFoundError(f"Maintenance request {data.request_id} not found.")
             if not repo.employee_exists(data.assigned_to_employee_id):
                 raise NotFoundError(f"Employee {data.assigned_to_employee_id} not found.")
+            if request_record.request_status in {"RESOLVED", "CLOSED"}:
+                raise OperationNotAllowedError(
+                    "Cannot schedule a maintenance request that is already resolved or closed."
+                )
+            if repo.employee_has_schedule_conflict(
+                data.assigned_to_employee_id,
+                data.scheduled_start,
+                data.scheduled_end,
+            ):
+                raise OperationNotAllowedError(
+                    "This maintenance staff member is already assigned during that time."
+                )
 
             domain = self._to_domain(request_record)
             domain.schedule(data.scheduled_start.date())

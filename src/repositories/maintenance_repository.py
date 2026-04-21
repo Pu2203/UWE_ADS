@@ -299,6 +299,32 @@ class MaintenanceRepository:
             {"id": work_order_id, "status": status},
         )
 
+    def employee_has_schedule_conflict(
+        self,
+        assigned_to_employee_id: int,
+        scheduled_start: datetime,
+        scheduled_end: datetime,
+    ) -> bool:
+        row = self._session.execute(
+            text(
+                "SELECT 1 "
+                "FROM work_order "
+                "WHERE assigned_to_employee_id = :assigned_to_employee_id "
+                "AND status IN ('NEW', 'ASSIGNED', 'IN_PROGRESS') "
+                "AND scheduled_start IS NOT NULL "
+                "AND scheduled_end IS NOT NULL "
+                "AND :scheduled_start < scheduled_end "
+                "AND :scheduled_end > scheduled_start "
+                "LIMIT 1"
+            ),
+            {
+                "assigned_to_employee_id": assigned_to_employee_id,
+                "scheduled_start": scheduled_start,
+                "scheduled_end": scheduled_end,
+            },
+        ).first()
+        return row is not None
+
     def add_work_log(
         self,
         work_order_id: int,

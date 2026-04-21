@@ -38,12 +38,21 @@ class LeaseRow:
 	lease_status: str
 
 
+@dataclass
+class EarlyTerminationResult:
+	lease_id: int
+	notice_date: date
+	termination_date: date
+	penalty_amount: Decimal
+	status: str
+
+
 class LeaseService:
 	def create_lease(self, data: LeaseData) -> int:
 		if data.end_date <= data.start_date:
 			raise ValidationError("Lease end date must be after start date.")
-		if data.monthly_rent < 0:
-			raise ValidationError("Monthly rent cannot be negative.")
+		if data.monthly_rent <= 0:
+			raise ValidationError("Monthly rent must be greater than zero.")
 		if data.deposit_amount < 0:
 			raise ValidationError("Deposit amount cannot be negative.")
 		if data.minimum_tenancy_months < 0:
@@ -112,6 +121,66 @@ class LeaseService:
 
 			repo.update_status(lease_id, "ACTIVE")
 			repo.update_apartment_status(lease.apartment_id, "OCCUPIED")
+
+	def calculate_early_termination_penalty(self, monthly_rent: Decimal) -> Decimal:
+		if monthly_rent < 0:
+			raise ValidationError("Monthly rent cannot be negative.")
+		return (monthly_rent * Decimal("0.05")).quantize(Decimal("0.01"))
+
+	def validate_early_termination_notice(
+		self,
+		notice_date: date,
+		termination_date: date,
+	) -> None:
+		if termination_date <= notice_date:
+			raise ValidationError("Termination date must be after notice date.")
+
+		days_notice = (termination_date - notice_date).days
+		if days_notice < 30:
+			raise OperationNotAllowedError(
+				"Early termination requires at least 1 month notice."
+			)
+
+	def request_early_termination(
+		self,
+		lease_id: int,
+		notice_date: date,
+		termination_date: date,
+	) -> EarlyTerminationResult:
+		with get_session() as session:
+			repo = LeaseRepository(session)
+			lease = repo.get_by_id(lease_id)
+
+			if lease is None:
+				raise NotFoundError(f"Lease {lease_id} not found")
+
+			if lease.lease_status != "ACTIVE":
+				raise OperationNotAllowedError(
+					"Only active leases can be terminated early."
+				)
+
+			self.validate_early_termination_notice(notice_date, termination_date)
+
+			penalty_amount = self.calculate_early_termination_penalty(
+				Decimal(str(lease.monthly_rent))
+			)
+
+			repo.update_status(lease_id, "TERMINATED")
+
+			remaining_active = repo.get_active_lease_for_apartment(
+				lease.apartment_id,
+				exclude_lease_id=lease.id,
+			)
+			if remaining_active is None:
+				repo.update_apartment_status(lease.apartment_id, "AVAILABLE")
+
+			return EarlyTerminationResult(
+				lease_id=lease.id,
+				notice_date=notice_date,
+				termination_date=termination_date,
+				penalty_amount=penalty_amount,
+				status="TERMINATED",
+			)
 
 	def end_lease(self, lease_id: int, terminated: bool = False) -> None:
 		with get_session() as session:

@@ -6,8 +6,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.models.tenant import Tenant
-from src.models.tenant_info import TenantInfo
+from src.models import Tenant, TenantInfo
 from src.repositories.base_repository import BaseRepository
 
 

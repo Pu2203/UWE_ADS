@@ -6,7 +6,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.models.complaint import Complaint
+from src.models import Complaint
 from src.repositories.base_repository import BaseRepository
 
 

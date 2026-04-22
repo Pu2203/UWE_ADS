@@ -1,30 +1,15 @@
 from __future__ import annotations
+from datetime import datetime
+from sqlalchemy import DateTime, ForeignKey, func
+from sqlalchemy.orm import Mapped, mapped_column
+from src.models.base import Base
 
-from decimal import Decimal
 
+class LeaseTenant(Base):
+    __tablename__ = "lease_tenant"
+    __table_args__ = {"extend_existing": True}
 
-class LeaseTenant:
-    def __init__(
-        self,
-        lease_tenant_id: int,
-        lease_id: int,
-        tenant_id: int,
-        is_lead_tenant: bool = False,
-        rent_share: Decimal | None = None,
-    ) -> None:
-        self._lease_tenant_id = lease_tenant_id
-        self._lease_id = lease_id
-        self._tenant_id = tenant_id
-        self._is_lead_tenant = is_lead_tenant
-        self._rent_share = rent_share
-
-    def set_as_lead_tenant(self) -> None:
-        self._is_lead_tenant = True
-
-    def clear_lead_tenant(self) -> None:
-        self._is_lead_tenant = False
-
-    def update_rent_share(self, rent_share: Decimal | None) -> None:
-        if rent_share is not None and rent_share < 0:
-            raise ValueError("Rent share cannot be negative.")
-        self._rent_share = rent_share
+    id: Mapped[int] = mapped_column(primary_key=True)
+    lease_id: Mapped[int] = mapped_column(ForeignKey("lease_agreement.id"), nullable=False)
+    tenant_id: Mapped[int] = mapped_column(ForeignKey("tenant.id"), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)

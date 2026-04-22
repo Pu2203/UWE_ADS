@@ -52,6 +52,14 @@ Run these commands from the project root:
 7. Review demo role accounts in docs/user_guide/demo_accounts.txt
 8. Run lease service unit tests:
 	pytest tests/unit/test_lease_service.py -q
+9. Launch the app and verify Session menu behavior:
+	- Session > User Settings displays first name, last name, email, phone, role, dob, and employment status.
+	- User Settings > Change Password validates current password and stores a new password hash on success.
+	- Session > Logout returns to the login dialog.
+	- Logout prompts for confirmation before the session is ended.
+10. Verify apartment permissions:
+	- Admin/Manager can edit and delete apartments.
+	- Front Desk/Finance/Maintenance can view apartments but cannot edit or delete.
 
 Expected Local Artifacts After First Run
 1. outputs/logs/app.log

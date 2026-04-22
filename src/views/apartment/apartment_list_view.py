@@ -41,7 +41,17 @@ _APARTMENT_TYPE_LABELS: dict[str, str] = {
 }
 
 _COLUMNS = [
-    "Unit #", "Building", "City", "Type", "Beds", "Baths", "Sq Ft", "Rent/mo", "Status"
+    "Unit #",
+    "Building",
+    "City",
+    "Type",
+    "Beds",
+    "Baths",
+    "Max Tenancy",
+    "Available Tenancy",
+    "Sq Ft",
+    "Rent/mo",
+    "Status",
 ]
 
 
@@ -54,6 +64,7 @@ class ApartmentListView(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._row_ids: list[int] = []
+        self._allow_edit_delete = True
         self._build_ui()
 
     # ------------------------------------------------------------------ #
@@ -177,6 +188,8 @@ class ApartmentListView(QWidget):
                 type_label,
                 str(apt.bedrooms),
                 str(apt.bathrooms),
+                str(apt.max_tenants),
+                str(apt.available_tenants),
                 f"{apt.square_feet:,}",
                 f"£{apt.monthly_rent:,.2f}",
                 status_label,
@@ -190,6 +203,10 @@ class ApartmentListView(QWidget):
                 self._table.setItem(r, c, item)
 
         self._count_label.setText(f"{len(rows)} apartment{'s' if len(rows) != 1 else ''}")
+        self._on_selection_changed()
+
+    def set_edit_delete_enabled(self, enabled: bool) -> None:
+        self._allow_edit_delete = bool(enabled)
         self._on_selection_changed()
 
     # ------------------------------------------------------------------ #
@@ -207,8 +224,8 @@ class ApartmentListView(QWidget):
 
     def _on_selection_changed(self) -> None:
         has_selection = self._selected_id() is not None
-        self._edit_btn.setEnabled(has_selection)
-        self._delete_btn.setEnabled(has_selection)
+        self._edit_btn.setEnabled(self._allow_edit_delete and has_selection)
+        self._delete_btn.setEnabled(self._allow_edit_delete and has_selection)
 
     def _on_edit_clicked(self) -> None:
         apt_id = self._selected_id()
@@ -221,6 +238,8 @@ class ApartmentListView(QWidget):
             self.delete_requested.emit(apt_id)
 
     def _on_row_double_clicked(self) -> None:
+        if not self._allow_edit_delete:
+            return
         apt_id = self._selected_id()
         if apt_id is not None:
             self.edit_requested.emit(apt_id)

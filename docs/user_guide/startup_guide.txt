@@ -33,6 +33,10 @@ Startup Flow (Current)
 	- src/controllers/lease_controller.py (create/activate/end actions)
 	- src/services/lease_service.py (lease lifecycle + occupancy status sync)
 	- src/repositories/lease_repository.py (lease_agreement and apartment writes)
+13. Session menu now includes User Settings and Logout:
+	- User Settings opens a profile dialog (first name, last name, email, phone, role, dob, employment status).
+	- User Settings includes Change Password to update account credentials after verifying the current password.
+	- Logout immediately returns to the login dialog in the same app session.
 
 What You Should See
 1. Login dialog opens first.
@@ -42,9 +46,13 @@ What You Should See
 5. Clicking "Apartments" loads the apartment list with filter bar (city, type, status, search).
 6. Add / Edit buttons open a dialog; Delete prompts for confirmation and blocks occupied units.
 7. In Apartment Add/Edit form, only Admin/Manager can use Global Setting actions to add City, Apartment Type, and Status options.
-8. Status additions are validated against supported apartment statuses (AVAILABLE, OCCUPIED, MAINTENANCE, INACTIVE).
-9. Clicking "Leases" opens a lease table with Create, Activate, and End actions.
-10. Creating an ACTIVE lease marks apartment occupancy as OCCUPIED; ending a lease with no other active lease marks it AVAILABLE.
+8. Apartment Edit/Delete actions are restricted to Admin and Manager accounts; other roles can view apartment records only.
+9. Status additions are validated against supported apartment statuses (AVAILABLE, OCCUPIED, MAINTENANCE, INACTIVE).
+10. Clicking "Leases" opens a lease table with Create, Activate, and End actions.
+11. Session > User Settings shows employee profile details (first name, last name, email, phone, role, dob, employment status).
+12. Session > Logout returns to login. If login is cancelled, the app exits.
+13. Creating an ACTIVE lease marks apartment occupancy as OCCUPIED; ending a lease with no other active lease marks it AVAILABLE.
+14. Logout asks for confirmation before ending the current session.
 
 Logs and Runtime Files
 1. Application log: outputs/logs/app.log

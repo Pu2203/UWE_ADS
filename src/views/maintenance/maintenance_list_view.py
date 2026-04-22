@@ -2,12 +2,13 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QGridLayout,
     QGroupBox,
+    QHeaderView,
     QHBoxLayout,
     QHeaderView,
     QLabel,
     QPushButton,
+    QSplitter,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -90,12 +91,9 @@ class MaintenanceListView(QWidget):
         actions.addStretch(1)
         root.addLayout(actions)
 
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(10)
-
         request_group = QGroupBox("Requests")
         request_layout = QVBoxLayout(request_group)
-        self._request_table = QTableWidget(0, 8)
+        self._request_table = QTableWidget(0, 9)
         self._request_table.setHorizontalHeaderLabels(
             [
                 "ID",
@@ -103,6 +101,7 @@ class MaintenanceListView(QWidget):
                 "Priority",
                 "Status",
                 "Reported",
+                "Reported By Employee",
                 "Scheduled",
                 "Resolved",
                 "Description",
@@ -111,6 +110,7 @@ class MaintenanceListView(QWidget):
         self._request_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._request_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._request_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._request_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._request_table.itemSelectionChanged.connect(self._on_request_selection_changed)
         self._request_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         request_layout.addWidget(self._request_table)
@@ -124,16 +124,18 @@ class MaintenanceListView(QWidget):
         self._work_order_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
         self._work_order_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._work_order_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self._work_order_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         self._work_order_table.itemSelectionChanged.connect(self._on_work_order_selection_changed)
         self._work_order_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         work_layout.addWidget(self._work_order_table)
 
-        grid.addWidget(request_group, 0, 0)
-        grid.addWidget(work_group, 0, 1)
-        grid.setColumnStretch(0, 1)
-        grid.setColumnStretch(1, 1)
-
-        root.addLayout(grid)
+        split = QSplitter(Qt.Orientation.Vertical)
+        split.addWidget(request_group)
+        split.addWidget(work_group)
+        split.setStretchFactor(0, 2)
+        split.setStretchFactor(1, 1)
+        split.setSizes([2, 1])
+        root.addWidget(split)
 
     def load_requests(self, rows: list[MaintenanceRequestRow]) -> None:
         self._request_ids = []
@@ -150,6 +152,7 @@ class MaintenanceListView(QWidget):
                 row.priority,
                 row.request_status,
                 str(row.date_reported),
+                row.reporter_label or "—",
                 str(row.scheduled_date) if row.scheduled_date is not None else "—",
                 str(row.resolved_date) if row.resolved_date is not None else "—",
                 row.description,

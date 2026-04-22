@@ -18,6 +18,7 @@ class LeaseController:
 		self._user = user
 		self._service = LeaseService()
 		self._view = LeaseListView()
+		self._status_filter: str | None = None
 		self._connect_signals()
 		self._refresh()
 
@@ -29,12 +30,18 @@ class LeaseController:
 		self._view.activate_requested.connect(self._on_activate)
 		self._view.end_requested.connect(self._on_end)
 
-		# Optional support if your view later adds an early-termination signal
-		if hasattr(self._view, "terminate_early_requested"):
-			self._view.terminate_early_requested.connect(self._on_terminate_early)
+		# Only connect these if they exist in the view (safe for teammates)
+		if hasattr(self._view, "terminate_requested"):
+			self._view.terminate_requested.connect(self._on_terminate)
+
+		if hasattr(self._view, "refresh_requested"):
+			self._view.refresh_requested.connect(self._refresh)
+
+		if hasattr(self._view, "status_filter_changed"):
+			self._view.status_filter_changed.connect(self._on_status_filter_changed)
 
 	def _refresh(self) -> None:
-		rows = self._service.list_leases()
+		rows = self._service.list_leases(lease_status=self._status_filter)
 		self._view.load_data(rows)
 
 	def _load_form_options(self) -> tuple[list[tuple[int, str]], list[tuple[int, str]]]:
@@ -77,7 +84,7 @@ class LeaseController:
 			QMessageBox.warning(
 				self._view,
 				"No Tenants",
-				"No tenants are available. Create a tenant before creating a lease.",
+				"No tenants are available. Create a tenant first.",
 			)
 			return
 
@@ -97,7 +104,7 @@ class LeaseController:
 		try:
 			self._service.create_lease(data)
 			self._refresh()
-			QMessageBox.information(self._view, "Lease Created", "Lease created successfully.")
+			QMessageBox.information(self._view, "Success", "Lease created successfully.")
 		except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
 			QMessageBox.warning(self._view, "Cannot Create Lease", str(exc))
 		except Exception as exc:
@@ -107,7 +114,7 @@ class LeaseController:
 		try:
 			self._service.activate_lease(lease_id)
 			self._refresh()
-			QMessageBox.information(self._view, "Lease Activated", "Lease activated successfully.")
+			QMessageBox.information(self._view, "Success", "Lease activated.")
 		except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
 			QMessageBox.warning(self._view, "Cannot Activate Lease", str(exc))
 		except Exception as exc:
@@ -126,52 +133,22 @@ class LeaseController:
 		try:
 			self._service.end_lease(lease_id)
 			self._refresh()
-			QMessageBox.information(self._view, "Lease Ended", "Lease ended successfully.")
+			QMessageBox.information(self._view, "Success", "Lease ended.")
 		except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
 			QMessageBox.warning(self._view, "Cannot End Lease", str(exc))
 		except Exception as exc:
 			QMessageBox.critical(self._view, "Error", str(exc))
 
-	def _on_terminate_early(self, lease_id: int) -> None:
-		notice_text, ok_notice = QInputDialog.getText(
-			self._view,
-			"Early Termination",
-			"Notice date (YYYY-MM-DD):",
-			text=str(date.today()),
-		)
-		if not ok_notice or not notice_text.strip():
-			return
-
-		termination_text, ok_term = QInputDialog.getText(
-			self._view,
-			"Early Termination",
-			"Termination date (YYYY-MM-DD):",
-		)
-		if not ok_term or not termination_text.strip():
-			return
-
+	def _on_terminate(self, lease_id: int) -> None:
 		try:
-			notice_date = date.fromisoformat(notice_text.strip())
-			termination_date = date.fromisoformat(termination_text.strip())
-
-			result = self._service.request_early_termination(
-				lease_id=lease_id,
-				notice_date=notice_date,
-				termination_date=termination_date,
-			)
+			self._service.end_lease(lease_id, terminated=True)
 			self._refresh()
-			QMessageBox.information(
-				self._view,
-				"Lease Terminated Early",
-				f"Lease terminated successfully.\nPenalty: £{result.penalty_amount}",
-			)
-		except ValueError:
-			QMessageBox.warning(
-				self._view,
-				"Invalid Date",
-				"Please enter dates in YYYY-MM-DD format.",
-			)
+			QMessageBox.information(self._view, "Success", "Lease terminated.")
 		except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
-			QMessageBox.warning(self._view, "Cannot Terminate Lease Early", str(exc))
+			QMessageBox.warning(self._view, "Cannot Terminate Lease", str(exc))
 		except Exception as exc:
 			QMessageBox.critical(self._view, "Error", str(exc))
+
+	def _on_status_filter_changed(self, status: object) -> None:
+		self._status_filter = str(status) if status else None
+		self._refresh()

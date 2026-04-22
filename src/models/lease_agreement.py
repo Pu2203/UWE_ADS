@@ -3,7 +3,6 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
-
 class LeaseAgreement:
     def __init__(
         self,
@@ -13,7 +12,6 @@ class LeaseAgreement:
         monthly_rent: Decimal,
         available_from: date | None,
         deposit_amount: Decimal,
-        minimum_lease_month: int,
         bills_included: bool,
         lease_status: str,
     ) -> None:
@@ -23,7 +21,6 @@ class LeaseAgreement:
         self._monthly_rent = monthly_rent
         self._available_from = available_from
         self._deposit_amount = deposit_amount
-        self._minimum_lease_month = minimum_lease_month
         self._bills_included = bills_included
         self._lease_status = lease_status
 

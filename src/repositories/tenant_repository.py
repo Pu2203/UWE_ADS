@@ -1,5 +1,5 @@
 """Repository for Tenant and TenantInfo (tenant_profile) operations.
-Author: <YOUR NAME> - <YOUR STUDENT ID>
+Author: Aceline- 24019399
 """
 from __future__ import annotations
 

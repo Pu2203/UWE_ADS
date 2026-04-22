@@ -19,7 +19,9 @@ class LeaseListView(QWidget):
 	create_requested = Signal()
 	activate_requested = Signal(int)
 	end_requested = Signal(int)
-	terminate_early_requested = Signal(int)
+	terminate_requested = Signal(int)
+	refresh_requested = Signal()
+	status_filter_changed = Signal(object)
 
 	def __init__(self, parent=None) -> None:
 		super().__init__(parent)
@@ -52,10 +54,10 @@ class LeaseListView(QWidget):
 		self._end_btn.clicked.connect(self._on_end)
 		actions.addWidget(self._end_btn)
 
-		self._terminate_early_btn = QPushButton("Terminate Early")
-		self._terminate_early_btn.setEnabled(False)
-		self._terminate_early_btn.clicked.connect(self._on_terminate_early)
-		actions.addWidget(self._terminate_early_btn)
+		self._terminate_btn = QPushButton("Terminate")
+		self._terminate_btn.setEnabled(False)
+		self._terminate_btn.clicked.connect(self._on_terminate)
+		actions.addWidget(self._terminate_btn)
 
 		actions.addStretch(1)
 		layout.addLayout(actions)
@@ -65,14 +67,13 @@ class LeaseListView(QWidget):
 			["Lease ID", "Tenant", "Apartment", "Start", "End", "Rent", "Status"]
 		)
 		self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-		self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
 		self._table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
+		self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
 		self._table.itemSelectionChanged.connect(self._on_selection_changed)
-		self._table.horizontalHeader().setStretchLastSection(False)
 		self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
 		layout.addWidget(self._table)
 
-	def load_data(self, rows: list[LeaseRow]) -> None:
+	def load_data(self, rows: list[LeaseRow], **_kwargs) -> None:
 		self._row_ids = []
 		self._rows_by_id = {}
 		self._table.setRowCount(len(rows))
@@ -117,14 +118,13 @@ class LeaseListView(QWidget):
 		if row is None:
 			self._activate_btn.setEnabled(False)
 			self._end_btn.setEnabled(False)
-			self._terminate_early_btn.setEnabled(False)
+			self._terminate_btn.setEnabled(False)
 			return
 
 		status = row.lease_status.upper()
-
 		self._activate_btn.setEnabled(status == "PENDING")
 		self._end_btn.setEnabled(status == "ACTIVE")
-		self._terminate_early_btn.setEnabled(status == "ACTIVE")
+		self._terminate_btn.setEnabled(status == "ACTIVE")
 
 	def _on_activate(self) -> None:
 		lease_id = self._selected_lease_id()
@@ -136,7 +136,7 @@ class LeaseListView(QWidget):
 		if lease_id is not None:
 			self.end_requested.emit(lease_id)
 
-	def _on_terminate_early(self) -> None:
+	def _on_terminate(self) -> None:
 		lease_id = self._selected_lease_id()
 		if lease_id is not None:
-			self.terminate_early_requested.emit(lease_id)
+			self.terminate_requested.emit(lease_id)

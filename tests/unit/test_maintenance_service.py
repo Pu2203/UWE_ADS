@@ -13,7 +13,7 @@ _fake_session_manager.get_session = lambda: None
 sys.modules.setdefault("src.database.session_manager", _fake_session_manager)
 
 import src.services.maintenance_service as maintenance_service_module
-from src.core.exceptions import NotFoundError, OperationNotAllowedError, ValidationError
+from src.core.exceptions import OperationNotAllowedError, ValidationError
 from src.services.maintenance_service import MaintenanceRequestData
 from src.services.maintenance_service import MaintenanceService
 from src.services.maintenance_service import ResolveMaintenanceData

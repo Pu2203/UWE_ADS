@@ -34,6 +34,10 @@ class _FakeRepo:
         self.deleted_id = None
         self.city_exists_result = False
         self.apartment_type_id_result = None
+        self.last_filter_kwargs = {}
+        self.office_address_and_city = (100, "Bristol")
+        self.office_id_for_apartment = 5
+        self.apartment_number_exists_result = False
 
 
     def list_cities(self):
@@ -56,6 +60,15 @@ class _FakeRepo:
     def get_default_office_id(self):
         return 5
 
+    def get_office_id_by_city(self, _city):
+        return 5
+
+    def get_office_address_and_city(self, _office_id):
+        return self.office_address_and_city
+
+    def get_office_id_for_apartment(self, _apartment_id):
+        return self.office_id_for_apartment
+
     def get_or_create_address(self, line1, city):
         return 100
 
@@ -72,7 +85,17 @@ class _FakeRepo:
     def generate_apartment_number(self, _building_id):
         return "AUTO-001"
 
+    def apartment_number_exists_in_building(
+        self,
+        building_id,
+        apartment_number,
+        exclude_apartment_id=None,
+    ):
+        _ = (building_id, apartment_number, exclude_apartment_id)
+        return self.apartment_number_exists_result
+
     def filter(self, **_kwargs):
+        self.last_filter_kwargs = dict(_kwargs)
         return self._apartments
 
     def get_by_id(self, _apartment_id):
@@ -121,6 +144,7 @@ def test_list_apartments_maps_repo_entities_to_rows(monkeypatch):
             council_tax_band="C",
             square_feet=560,
             max_tenants=2,
+            active_tenants=1,
             monthly_rent=900,
             occupancy_status="AVAILABLE",
             description="Sample apartment",
@@ -131,12 +155,22 @@ def test_list_apartments_maps_repo_entities_to_rows(monkeypatch):
     monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
     monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
 
-    rows = service.list_apartments(city_id=1, apartment_type="ONE_BED", status="AVAILABLE", search="A")
+    rows = service.list_apartments(
+        city_id=1,
+        apartment_type="ONE_BED",
+        status="AVAILABLE",
+        search="A",
+        user_role="front-desk",
+        user_office_id=5,
+    )
 
     assert len(rows) == 1
     assert rows[0].id == 1
     assert rows[0].city_name == "Bristol"
     assert rows[0].apartment_type == "ONE_BED"
+    assert rows[0].max_tenants == 2
+    assert rows[0].available_tenants == 1
+    assert fake_repo.last_filter_kwargs["office_id"] == 5
 
 
 def test_get_by_id_raises_when_missing(monkeypatch):
@@ -183,6 +217,20 @@ def test_create_apartment_allows_blank_unit_and_building(monkeypatch):
     assert fake_repo.created_payload["is_student_only"] is True
 
 
+def test_create_apartment_rejects_other_city_for_scoped_user(monkeypatch):
+    service = ApartmentService()
+    fake_repo = _FakeRepo()
+    fake_repo.office_address_and_city = (100, "Bristol")
+    data = _sample_apartment_data()
+    data.city_id = 2
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    with pytest.raises(OperationNotAllowedError):
+        service.create_apartment(data, user_role="front-desk", user_office_id=5)
+
+
 def test_create_apartment_requires_address(monkeypatch):
     service = ApartmentService()
     fake_repo = _FakeRepo()
@@ -222,11 +270,75 @@ def test_update_apartment_updates_existing_record(monkeypatch):
     monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
     monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
 
-    service.update_apartment(5, _sample_apartment_data())
+    service.update_apartment(5, _sample_apartment_data(), user_role="admin")
 
     assert fake_repo.updated_payload is not None
     assert fake_repo.updated_payload["apartment_id"] == 5
+    assert fake_repo.updated_payload["building_id"] == 200
     assert fake_repo.updated_payload["occupancy_status"] == "AVAILABLE"
+
+
+def test_update_apartment_requires_admin_or_manager(monkeypatch):
+    service = ApartmentService()
+    existing = SimpleNamespace(
+        id=5,
+        floor=2,
+        occupancy_status="AVAILABLE",
+        city="Bristol",
+        building_name="Old",
+        line1="Line",
+        apartment_type_code="ONE_BED",
+        apartment_number="OLD",
+        bedrooms=1,
+        bathrooms=1,
+        furnishing_type=None,
+        parking_type=None,
+        council_tax_band=None,
+        square_feet=300,
+        max_tenants=1,
+        monthly_rent=500,
+        description=None,
+    )
+    fake_repo = _FakeRepo(apartment=existing)
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    with pytest.raises(OperationNotAllowedError):
+        service.update_apartment(5, _sample_apartment_data(), user_role="maintenance")
+
+    assert fake_repo.updated_payload is None
+
+
+def test_update_apartment_rejects_duplicate_unit_in_target_building(monkeypatch):
+    service = ApartmentService()
+    existing = SimpleNamespace(
+        id=5,
+        floor=2,
+        occupancy_status="AVAILABLE",
+        city="Bristol",
+        building_name="Old",
+        line1="Line",
+        apartment_type_code="ONE_BED",
+        apartment_number="A-101",
+        bedrooms=1,
+        bathrooms=1,
+        furnishing_type=None,
+        parking_type=None,
+        council_tax_band=None,
+        square_feet=300,
+        max_tenants=1,
+        monthly_rent=500,
+        description=None,
+    )
+    fake_repo = _FakeRepo(apartment=existing)
+    fake_repo.apartment_number_exists_result = True
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    with pytest.raises(DuplicateError):
+        service.update_apartment(5, _sample_apartment_data(), user_role="admin")
 
 
 def test_delete_apartment_raises_for_occupied(monkeypatch):
@@ -251,9 +363,23 @@ def test_delete_apartment_deletes_non_occupied(monkeypatch):
     monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
     monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
 
-    service.delete_apartment(10)
+    service.delete_apartment(10, user_role="manager")
 
     assert fake_repo.deleted_id == 10
+
+
+def test_delete_apartment_requires_admin_or_manager(monkeypatch):
+    service = ApartmentService()
+    apt = SimpleNamespace(occupancy_status="AVAILABLE")
+    fake_repo = _FakeRepo(apartment=apt)
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    with pytest.raises(OperationNotAllowedError):
+        service.delete_apartment(10, user_role="front-desk")
+
+    assert fake_repo.deleted_id is None
 
 
 def test_get_cities_returns_id_name_tuples(monkeypatch):

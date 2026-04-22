@@ -1,12 +1,19 @@
 from __future__ import annotations
 
+from datetime import date
+
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QDate
 from PySide6.QtWidgets import (
+    QComboBox,
+    QDateEdit,
     QDialog,
+    QDialogButtonBox,
     QFormLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -16,13 +23,14 @@ from PySide6.QtWidgets import (
 class LoginView(QDialog):
     # Signal emitted when the user submits the login form, with username and password as parameters
     login_submitted = Signal(str, str)
+    register_requested = Signal()
 
 
     def __init__(self, app_name: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setWindowTitle(f"{app_name} - Login")
         self.setModal(True) # Make the dialog modal to block interaction with other windows until it's closed
-        self.setFixedSize(420, 230)
+        self.setFixedSize(460, 250)
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -54,10 +62,12 @@ class LoginView(QDialog):
         button_row = QHBoxLayout()
         
         self._login_button = QPushButton("Login")
+        self._register_button = QPushButton("Create Account")
         self._cancel_button = QPushButton("Cancel")
         
         button_row.addStretch()
         button_row.addWidget(self._login_button)
+        button_row.addWidget(self._register_button)
         button_row.addWidget(self._cancel_button)
 
         layout.addWidget(title)
@@ -66,6 +76,7 @@ class LoginView(QDialog):
         layout.addLayout(button_row)
 
         self._login_button.clicked.connect(self._on_login_clicked)
+        self._register_button.clicked.connect(self.register_requested)
         self._cancel_button.clicked.connect(self.reject)
         self._password_input.returnPressed.connect(self._on_login_clicked)
 
@@ -77,3 +88,99 @@ class LoginView(QDialog):
 
     def clear_error(self) -> None:
         self._error_label.setText("")
+
+
+class RegisterAccountDialog(QDialog):
+    def __init__(self, office_options: list[tuple[int, str]], parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._office_options = office_options
+        self.setWindowTitle("Create Account")
+        self.setModal(True)
+        self.setMinimumWidth(460)
+        self._build_ui()
+
+    def _build_ui(self) -> None:
+        root = QVBoxLayout(self)
+        form = QFormLayout()
+        form.setSpacing(10)
+
+        self._username_input = QLineEdit()
+        self._username_input.setPlaceholderText("Choose username")
+        form.addRow("Username *", self._username_input)
+
+        self._password_input = QLineEdit()
+        self._password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._password_input.setPlaceholderText("At least 8 characters")
+        form.addRow("Password *", self._password_input)
+
+        self._confirm_password_input = QLineEdit()
+        self._confirm_password_input.setEchoMode(QLineEdit.EchoMode.Password)
+        self._confirm_password_input.setPlaceholderText("Re-enter password")
+        form.addRow("Confirm Password *", self._confirm_password_input)
+
+        self._first_name_input = QLineEdit()
+        form.addRow("First Name *", self._first_name_input)
+
+        self._last_name_input = QLineEdit()
+        form.addRow("Last Name *", self._last_name_input)
+
+        self._dob_input = QDateEdit()
+        self._dob_input.setCalendarPopup(True)
+        self._dob_input.setDate(QDate.currentDate().addYears(-18))
+        form.addRow("Date of Birth *", self._dob_input)
+
+        self._office_combo = QComboBox()
+        for office_id, label in self._office_options:
+            self._office_combo.addItem(label, office_id)
+        form.addRow("Office *", self._office_combo)
+
+        self._email_input = QLineEdit()
+        self._email_input.setPlaceholderText("Optional")
+        form.addRow("Email", self._email_input)
+
+        self._phone_input = QLineEdit()
+        self._phone_input.setPlaceholderText("Optional")
+        form.addRow("Phone", self._phone_input)
+
+        root.addLayout(form)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self._on_accept)
+        buttons.rejected.connect(self.reject)
+        root.addWidget(buttons)
+
+    def _on_accept(self) -> None:
+        if not self._username_input.text().strip():
+            QMessageBox.warning(self, "Validation", "Username is required.")
+            return
+        if not self._password_input.text():
+            QMessageBox.warning(self, "Validation", "Password is required.")
+            return
+        if self._password_input.text() != self._confirm_password_input.text():
+            QMessageBox.warning(self, "Validation", "Password and confirm password must match.")
+            return
+        if not self._first_name_input.text().strip():
+            QMessageBox.warning(self, "Validation", "First name is required.")
+            return
+        if not self._last_name_input.text().strip():
+            QMessageBox.warning(self, "Validation", "Last name is required.")
+            return
+        if self._office_combo.count() == 0:
+            QMessageBox.warning(self, "Validation", "No offices are available for registration.")
+            return
+        self.accept()
+
+    def get_data(self) -> dict[str, object]:
+        dob = self._dob_input.date()
+        return {
+            "username": self._username_input.text().strip(),
+            "password": self._password_input.text(),
+            "first_name": self._first_name_input.text().strip(),
+            "last_name": self._last_name_input.text().strip(),
+            "dob": date(dob.year(), dob.month(), dob.day()),
+            "office_id": int(self._office_combo.currentData()),
+            "email": self._email_input.text().strip() or None,
+            "phone": self._phone_input.text().strip() or None,
+        }

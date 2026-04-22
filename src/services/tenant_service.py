@@ -3,10 +3,10 @@ Author: Aceline - 24019399
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import date
-from typing import Any
 
-from sqlalchemy.orm import Session
+from sqlalchemy import text
 
 from src.core.exceptions import DuplicateError, NotFoundError, ValidationError
 from src.core.security import encode_ni_number, hash_ni_number
@@ -17,17 +17,27 @@ from src.core.validators import (
     validate_phone,
     validate_required,
 )
+from src.database.session_manager import get_session
 from src.models.tenant import Tenant
 from src.models.tenant_info import TenantInfo
 from src.repositories.tenant_repository import TenantRepository
 
 
+@dataclass
+class TenantRow:
+    """Flat representation of a tenant for the view layer."""
+    id: int
+    first_name: str
+    last_name: str
+    email: str
+    phone: str | None
+    occupation: str | None
+    dob: date | None
+    status: str
+
+
 class TenantService:
     """Business logic for tenant lifecycle."""
-
-    def __init__(self, session: Session) -> None:
-        self._session = session
-        self._repo = TenantRepository(session)
 
     # ── Registration ────────────────────────────────────
 
@@ -41,13 +51,13 @@ class TenantService:
         created_by_employee_id: int,
         dob: str | date | None = None,
         occupation: str | None = None,
-    ) -> dict:
+    ) -> int:
         """Register a new tenant with profile.
 
         Validates all fields, checks for duplicate NI and email,
         creates both Tenant and TenantInfo records.
 
-        Returns dict with 'tenant' and 'profile' keys.
+        Returns the new tenant ID.
         """
         # ── Validate inputs ──
         validate_required(first_name, "First name")
@@ -60,58 +70,85 @@ class TenantService:
         if dob is not None:
             dob_date = validate_date_of_birth(dob)
 
-        # ── Check for duplicates ──
         ni_hash = hash_ni_number(ni_number)
-        existing_ni = self._repo.find_by_ni_hash(ni_hash)
-        if existing_ni is not None:
-            raise DuplicateError(
-                f"A tenant with this NI number already exists (ID: {existing_ni.tenant_id})"
+
+        with get_session() as session:
+            repo = TenantRepository(session)
+
+            # ── Check for duplicates ──
+            existing_ni = repo.find_by_ni_hash(ni_hash)
+            if existing_ni is not None:
+                raise DuplicateError(
+                    f"A tenant with this NI number already exists (ID: {existing_ni.tenant_id})"
+                )
+
+            existing_email = repo.find_by_email(email)
+            if existing_email is not None:
+                raise DuplicateError(
+                    f"A tenant with email '{email}' already exists"
+                )
+
+            # ── Resolve account_id → employee_id ──
+            emp_row = session.execute(
+                text("SELECT employee_id FROM employee_account WHERE account_id = :aid"),
+                {"aid": created_by_employee_id},
+            ).first()
+            if emp_row is None:
+                raise ValidationError("No employee linked to this account")
+            employee_id = emp_row[0]
+
+            # ── Create tenant record ──
+            tenant = Tenant(created_by_employee_id=employee_id)
+            repo.add(tenant)
+
+            # ── Create profile record ──
+            profile = TenantInfo(
+                tenant_id=tenant.id,
+                first_name=first_name.strip(),
+                last_name=last_name.strip(),
+                email=email.strip().lower(),
+                phone=phone.strip(),
+                ni_cipher=encode_ni_number(ni_number),
+                ni_hash=ni_hash,
+                dob=dob_date,
+                occupation=occupation.strip() if occupation else None,
             )
+            repo.add_profile(profile)
 
-        existing_email = self._repo.find_by_email(email)
-        if existing_email is not None:
-            raise DuplicateError(
-                f"A tenant with email '{email}' already exists"
-            )
+            tenant_id = tenant.id
 
-        # ── Create tenant record (status defaults to ACTIVE) ──
-        tenant = Tenant(created_by_employee_id=created_by_employee_id)
-        self._repo.add(tenant)
-
-        # ── Create profile record ──
-        profile = TenantInfo(
-            tenant_id=tenant.id,
-            first_name=first_name.strip(),
-            last_name=last_name.strip(),
-            email=email.strip().lower(),
-            phone=phone.strip(),
-            ni_cipher=encode_ni_number(ni_number),
-            ni_hash=ni_hash,
-            dob=dob_date,
-            occupation=occupation.strip() if occupation else None,
-        )
-        self._repo.add_profile(profile)
-
-        self._session.commit()
-        return {"tenant": tenant, "profile": profile}
+        return tenant_id
 
     # ── Retrieval ───────────────────────────────────────
 
-    def get_tenant(self, tenant_id: int) -> dict:
-        """Get a tenant with their profile. Raises NotFoundError if missing."""
-        result = self._repo.get_tenant_with_profile(tenant_id)
-        if result is None:
-            raise NotFoundError(f"Tenant with ID {tenant_id} not found")
-        return result
+    def get_tenant(self, tenant_id: int) -> TenantRow:
+        """Get a tenant with their profile as a flat row."""
+        with get_session() as session:
+            repo = TenantRepository(session)
+            result = repo.get_tenant_with_profile(tenant_id)
+            if result is None:
+                raise NotFoundError(f"Tenant with ID {tenant_id} not found")
+            return self._to_row(result["tenant"], result["profile"])
 
-    def list_tenants(self) -> list[dict]:
+    def list_tenants(self) -> list[TenantRow]:
         """Get all tenants with their profiles."""
-        return self._repo.get_all_with_profiles()
+        with get_session() as session:
+            repo = TenantRepository(session)
+            results = repo.get_all_with_profiles()
+            return [self._to_row(r["tenant"], r["profile"]) for r in results]
 
-    def search_tenants(self, name: str) -> list[TenantInfo]:
+    def search_tenants(self, name: str) -> list[TenantRow]:
         """Search tenants by first or last name (partial match)."""
         validate_required(name, "Search term")
-        return self._repo.search_by_name(name)
+        with get_session() as session:
+            repo = TenantRepository(session)
+            profiles = repo.search_by_name(name)
+            rows = []
+            for p in profiles:
+                tenant = repo.get_by_id(p.tenant_id)
+                if tenant is not None:
+                    rows.append(self._to_row(tenant, p))
+            return rows
 
     # ── Update ──────────────────────────────────────────
 
@@ -121,58 +158,75 @@ class TenantService:
         email: str | None = None,
         phone: str | None = None,
         occupation: str | None = None,
-    ) -> TenantInfo:
+    ) -> None:
         """Update a tenant's contact information."""
-        profile = self._repo.get_profile(tenant_id)
-        if profile is None:
-            raise NotFoundError(f"Profile for tenant {tenant_id} not found")
-
         if email is not None:
             validate_email(email)
-            # Check email isn't taken by another tenant
-            existing = self._repo.find_by_email(email)
-            if existing is not None and existing.tenant_id != tenant_id:
-                raise DuplicateError(f"Email '{email}' is already in use")
-            profile.email = email.strip().lower()
-
         if phone is not None:
             validate_phone(phone)
-            profile.phone = phone.strip()
 
-        if occupation is not None:
-            profile.occupation = occupation.strip()
+        with get_session() as session:
+            repo = TenantRepository(session)
+            profile = repo.get_profile(tenant_id)
+            if profile is None:
+                raise NotFoundError(f"Profile for tenant {tenant_id} not found")
 
-        self._repo.update_profile(profile)
-        self._session.commit()
-        return profile
+            if email is not None:
+                existing = repo.find_by_email(email)
+                if existing is not None and existing.tenant_id != tenant_id:
+                    raise DuplicateError(f"Email '{email}' is already in use")
+                profile.email = email.strip().lower()
+
+            if phone is not None:
+                profile.phone = phone.strip()
+
+            if occupation is not None:
+                profile.occupation = occupation.strip()
+
+            repo.update_profile(profile)
 
     # ── Status management ───────────────────────────────
 
-    def deactivate_tenant(self, tenant_id: int) -> Tenant:
+    def deactivate_tenant(self, tenant_id: int) -> None:
         """Set tenant status to INACTIVE."""
-        tenant = self._repo.get_by_id(tenant_id)
-        if tenant is None:
-            raise NotFoundError(f"Tenant with ID {tenant_id} not found")
-        tenant.status = "INACTIVE"
-        self._session.commit()
-        return tenant
+        with get_session() as session:
+            repo = TenantRepository(session)
+            tenant = repo.get_by_id(tenant_id)
+            if tenant is None:
+                raise NotFoundError(f"Tenant with ID {tenant_id} not found")
+            tenant.status = "INACTIVE"
 
-    def blacklist_tenant(self, tenant_id: int) -> Tenant:
+    def blacklist_tenant(self, tenant_id: int) -> None:
         """Set tenant status to BLACKLISTED."""
-        tenant = self._repo.get_by_id(tenant_id)
-        if tenant is None:
-            raise NotFoundError(f"Tenant with ID {tenant_id} not found")
-        tenant.status = "BLACKLISTED"
-        self._session.commit()
-        return tenant
+        with get_session() as session:
+            repo = TenantRepository(session)
+            tenant = repo.get_by_id(tenant_id)
+            if tenant is None:
+                raise NotFoundError(f"Tenant with ID {tenant_id} not found")
+            tenant.status = "BLACKLISTED"
 
-    def reactivate_tenant(self, tenant_id: int) -> Tenant:
+    def reactivate_tenant(self, tenant_id: int) -> None:
         """Set tenant status back to ACTIVE."""
-        tenant = self._repo.get_by_id(tenant_id)
-        if tenant is None:
-            raise NotFoundError(f"Tenant with ID {tenant_id} not found")
-        if tenant.status == "BLACKLISTED":
-            raise ValidationError("Cannot reactivate a blacklisted tenant")
-        tenant.status = "ACTIVE"
-        self._session.commit()
-        return tenant
+        with get_session() as session:
+            repo = TenantRepository(session)
+            tenant = repo.get_by_id(tenant_id)
+            if tenant is None:
+                raise NotFoundError(f"Tenant with ID {tenant_id} not found")
+            if tenant.status == "BLACKLISTED":
+                raise ValidationError("Cannot reactivate a blacklisted tenant")
+            tenant.status = "ACTIVE"
+
+    # ── Private helpers ─────────────────────────────────
+
+    @staticmethod
+    def _to_row(tenant: Tenant, profile: TenantInfo) -> TenantRow:
+        return TenantRow(
+            id=tenant.id,
+            first_name=profile.first_name,
+            last_name=profile.last_name,
+            email=profile.email,
+            phone=profile.phone,
+            occupation=profile.occupation,
+            dob=profile.dob,
+            status=tenant.status,
+        )

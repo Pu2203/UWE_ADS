@@ -70,6 +70,8 @@ class ApartmentRow:
     parking_type: str | None = None
     council_tax_band: str | None = None
     max_tenants: int = 1
+    active_tenants: int = 0
+    available_tenants: int = 1
     description: str | None = None
     is_student_only: bool = False
 
@@ -98,10 +100,24 @@ class ApartmentRow:
 
 class ApartmentService:
     ALLOWED_GLOBAL_SETTING_ROLES = {"admin", "manager"}
+    LOCATION_SCOPED_ROLES = {"front-desk", "maintenance", "finance"}
     DEFAULT_BUILDING_NAME = "Unnamed Building"
+
+    def can_edit_or_delete_apartments(self, role: str | None) -> bool:
+        return (role or "").strip().lower() in self.ALLOWED_GLOBAL_SETTING_ROLES
 
     def can_manage_global_settings(self, role: str) -> bool:
         return role.strip().lower() in self.ALLOWED_GLOBAL_SETTING_ROLES if role else False
+
+    def _resolve_scope_office_id(self, user_role: str | None, user_office_id: int | None) -> int | None:
+        role = (user_role or "").strip().lower()
+        if role in self.LOCATION_SCOPED_ROLES:
+            if user_office_id is None:
+                raise OperationNotAllowedError(
+                    "Your account is not linked to an office. Please contact Admin."
+                )
+            return int(user_office_id)
+        return None
 
     def add_city(self, city_name: str, user_role: str) -> tuple[int, str]:
         if not self.can_manage_global_settings(user_role):
@@ -156,7 +172,10 @@ class ApartmentService:
         apartment_type: str | None = None,
         status: str | None = None,
         search: str | None = None,
+        user_role: str | None = None,
+        user_office_id: int | None = None,
     ) -> list[ApartmentRow]:
+        scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
         with get_session() as session:
             repo = ApartmentRepository(session)
             city_name = repo.get_city_name_by_address_id(city_id) if city_id else None
@@ -165,6 +184,7 @@ class ApartmentService:
                 apartment_type_code=apartment_type,
                 status=status,
                 search=search,
+                office_id=scope_office_id,
             )
             return [
                 ApartmentRow(
@@ -181,6 +201,11 @@ class ApartmentService:
                     council_tax_band=a.council_tax_band,
                     square_feet=int(a.square_feet or 0),
                     max_tenants=a.max_tenants,
+                    active_tenants=int(getattr(a, "active_tenants", 0) or 0),
+                    available_tenants=max(
+                        0,
+                        int(a.max_tenants) - int(getattr(a, "active_tenants", 0) or 0),
+                    ),
                     monthly_rent=Decimal(str(a.monthly_rent)),
                     status=a.occupancy_status,
                     description=a.description,
@@ -189,12 +214,24 @@ class ApartmentService:
                 for a in apartments
             ]
 
-    def get_by_id(self, apartment_id: int) -> ApartmentData:
+    def get_by_id(
+        self,
+        apartment_id: int,
+        user_role: str | None = None,
+        user_office_id: int | None = None,
+    ) -> ApartmentData:
+        scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
         with get_session() as session:
             repo = ApartmentRepository(session)
             a = repo.get_by_id(apartment_id)
             if a is None:
                 raise NotFoundError(f"Apartment {apartment_id} not found")
+            if scope_office_id is not None:
+                apartment_office_id = repo.get_office_id_for_apartment(apartment_id)
+                if apartment_office_id != scope_office_id:
+                    raise OperationNotAllowedError(
+                        "You can only access apartments in your assigned office."
+                    )
             cities = repo.list_cities()
             city_id = next((c_id for c_id, c_name in cities if c_name == a.city), cities[0][0] if cities else 0)
             return ApartmentData(
@@ -217,26 +254,55 @@ class ApartmentService:
                 is_student_only=bool(getattr(a, "is_student_only", False)),
             )
 
-    def get_cities(self) -> list[tuple[int, str]]:
+    def get_cities(
+        self,
+        user_role: str | None = None,
+        user_office_id: int | None = None,
+    ) -> list[tuple[int, str]]:
+        scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
         with get_session() as session:
             repo = ApartmentRepository(session)
+            if scope_office_id is not None:
+                office_city = repo.get_office_address_and_city(scope_office_id)
+                if office_city is None:
+                    raise NotFoundError("Office record not found for your account.")
+                return [(office_city[0], office_city[1])]
             return repo.list_cities()
 
-    def create_apartment(self, data: ApartmentData) -> int:
+    def create_apartment(
+        self,
+        data: ApartmentData,
+        user_role: str | None = None,
+        user_office_id: int | None = None,
+    ) -> int:
         address_line = data.address_line.strip()
         if not address_line:
             raise ValidationError("Address is required.")
 
         building_name = data.building_name.strip() or self.DEFAULT_BUILDING_NAME
         apartment_type_code = data.apartment_type.strip().upper().replace(" ", "_")
+        scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
         with get_session() as session:
             repo = ApartmentRepository(session)
-            office_id = repo.get_default_office_id()
-            if office_id is None:
-                raise NotFoundError("No office found. Create an office before adding apartments.")
             city_name = repo.get_city_name_by_address_id(data.city_id)
             if city_name is None:
                 raise NotFoundError("Selected city was not found.")
+            if scope_office_id is not None:
+                office_id = scope_office_id
+            else:
+                office_id = repo.get_office_id_by_city(city_name)
+                if office_id is None:
+                    office_id = int(user_office_id) if user_office_id is not None else repo.get_default_office_id()
+            if office_id is None:
+                raise NotFoundError("No office found. Create an office before adding apartments.")
+            if scope_office_id is not None:
+                office_city = repo.get_office_address_and_city(scope_office_id)
+                if office_city is None:
+                    raise NotFoundError("Office record not found for your account.")
+                if city_name.strip().lower() != office_city[1].strip().lower():
+                    raise OperationNotAllowedError(
+                        "You can only create apartments for your assigned office city."
+                    )
             apartment_type_id = repo.get_apartment_type_id(apartment_type_code)
             if apartment_type_id is None:
                 raise NotFoundError(f"Apartment type '{apartment_type_code}' was not found.")
@@ -262,25 +328,74 @@ class ApartmentService:
                 is_student_only=data.is_student_only,
             )
 
-    def update_apartment(self, apartment_id: int, data: ApartmentData) -> None:
+    def update_apartment(
+        self,
+        apartment_id: int,
+        data: ApartmentData,
+        user_role: str | None = None,
+        user_office_id: int | None = None,
+    ) -> None:
+        if not self.can_edit_or_delete_apartments(user_role):
+            raise OperationNotAllowedError("Only Admin or Manager can edit apartments.")
+
         address_line = data.address_line.strip()
         if not address_line:
             raise ValidationError("Address is required.")
 
         apartment_type_code = data.apartment_type.strip().upper().replace(" ", "_")
+        scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
         with get_session() as session:
             repo = ApartmentRepository(session)
             existing = repo.get_by_id(apartment_id)
             if existing is None:
                 raise NotFoundError(f"Apartment {apartment_id} not found")
+            if scope_office_id is not None:
+                apartment_office_id = repo.get_office_id_for_apartment(apartment_id)
+                if apartment_office_id != scope_office_id:
+                    raise OperationNotAllowedError(
+                        "You can only update apartments in your assigned office."
+                    )
+            city_name = repo.get_city_name_by_address_id(data.city_id)
+            if city_name is None:
+                raise NotFoundError("Selected city was not found.")
+            if scope_office_id is not None:
+                office_id = scope_office_id
+                office_city = repo.get_office_address_and_city(scope_office_id)
+                if office_city is None:
+                    raise NotFoundError("Office record not found for your account.")
+                if city_name.strip().lower() != office_city[1].strip().lower():
+                    raise OperationNotAllowedError(
+                        "You can only update apartments for your assigned office city."
+                    )
+            else:
+                office_id = (
+                    repo.get_office_id_by_city(city_name)
+                    or repo.get_office_id_for_apartment(apartment_id)
+                    or repo.get_default_office_id()
+                )
+                if office_id is None:
+                    raise NotFoundError("No office found. Create an office before updating apartments.")
             apartment_type_id = repo.get_apartment_type_id(apartment_type_code)
             if apartment_type_id is None:
                 raise NotFoundError(f"Apartment type '{apartment_type_code}' was not found.")
+            building_name = data.building_name.strip() or self.DEFAULT_BUILDING_NAME
+            address_id = repo.get_or_create_address(address_line, city_name)
+            building_id = repo.get_or_create_building(office_id, address_id, building_name)
+            apartment_number = data.unit_number.strip() or existing.apartment_number
+            if repo.apartment_number_exists_in_building(
+                building_id=building_id,
+                apartment_number=apartment_number,
+                exclude_apartment_id=apartment_id,
+            ):
+                raise DuplicateError(
+                    f"Apartment number '{apartment_number}' already exists in '{building_name}'."
+                )
 
             repo.update(
                 apartment_id=apartment_id,
+                building_id=building_id,
                 apartment_type_id=apartment_type_id,
-                apartment_number=data.unit_number.strip() or existing.apartment_number,
+                apartment_number=apartment_number,
                 floor=data.floor if data.floor is not None else existing.floor,
                 bedrooms=data.bedrooms,
                 bathrooms=data.bathrooms,
@@ -295,12 +410,27 @@ class ApartmentService:
                 is_student_only=data.is_student_only,
             )
 
-    def delete_apartment(self, apartment_id: int) -> None:
+    def delete_apartment(
+        self,
+        apartment_id: int,
+        user_role: str | None = None,
+        user_office_id: int | None = None,
+    ) -> None:
+        if not self.can_edit_or_delete_apartments(user_role):
+            raise OperationNotAllowedError("Only Admin or Manager can delete apartments.")
+
+        scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
         with get_session() as session:
             repo = ApartmentRepository(session)
             apartment = repo.get_by_id(apartment_id)
             if apartment is None:
                 raise NotFoundError(f"Apartment {apartment_id} not found")
+            if scope_office_id is not None:
+                apartment_office_id = repo.get_office_id_for_apartment(apartment_id)
+                if apartment_office_id != scope_office_id:
+                    raise OperationNotAllowedError(
+                        "You can only delete apartments in your assigned office."
+                    )
             if apartment.occupancy_status == "OCCUPIED":
                 raise OperationNotAllowedError(
                     "Cannot delete an occupied apartment. End the active lease first."

@@ -1,3 +1,4 @@
+
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
@@ -105,6 +106,22 @@ class MainWindow(QMainWindow):
         self._content_stack.setCurrentWidget(self._screen_widgets[screen])
 
     def _create_screen_widget(self, screen: str) -> QWidget:
+        if screen == "Dashboard":
+            from src.views.dashboard_view import DashboardView
+            return DashboardView()
+            
+        # --- ADD THIS NEW BLOCK FOR REPORTS ---
+        if screen == "Reports":
+            from PySide6.QtWidgets import QTabWidget
+            from src.views.reports.occupancy_report_view import OccupancyReportView
+            from src.views.reports.finance_report_view import FinanceReportView
+            from src.views.reports.maintenance_cost_report_view import MaintenanceCostReportView
+            
+            reports_tab = QTabWidget()
+            reports_tab.addTab(OccupancyReportView(), "Occupancy Report")
+            reports_tab.addTab(FinanceReportView(), "Financial Report")
+            reports_tab.addTab(MaintenanceCostReportView(), "Maintenance Cost Report")
+            return reports_tab
         if screen == "User Settings":
             profile = self._auth_service.get_user_settings_profile(self._user.id)
             if profile is None:

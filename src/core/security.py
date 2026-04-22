@@ -32,3 +32,26 @@ def encode_ni_number(ni: str) -> bytes:
     """
     normalised = ni.upper().replace(" ", "")
     return normalised.encode("utf-8")
+
+# Author: Sadhman - 24060963 (RBAC implementation)
+from functools import wraps
+from src.core.exceptions import OperationNotAllowedError
+from src.core.session_state import session_state
+
+def require_role(allowed_roles: list[str]):
+    """
+    RBAC Decorator: Ensures the logged-in user has one of the allowed roles.
+    """
+    def decorator(func):
+        @wraps(func)
+        def wrapper(*args, **kwargs):
+            current_user = session_state.get_current_user()
+            if not current_user:
+                raise OperationNotAllowedError("You must be logged in.")
+            
+            if current_user.role not in allowed_roles:
+                raise OperationNotAllowedError(f"Access Denied. Requires one of: {allowed_roles}")
+            
+            return func(*args, **kwargs)
+        return wrapper
+    return decorator

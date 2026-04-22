@@ -1,3 +1,4 @@
+# Author: Sadhman - 24060963 (Audit Integration & Code Ownership)
 from __future__ import annotations
 
 from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
@@ -7,6 +8,7 @@ from src.core.exceptions import OperationNotAllowedError
 from src.core.exceptions import ValidationError
 from src.core.session_state import SessionUser
 from src.services.user_service import UserService
+from src.services.audit_service import AuditService  # Added Audit Service!
 from src.views.user_management_view import OfficeEditDialog
 from src.views.user_management_view import OfficeCreateDialog
 from src.views.user_management_view import UserManagementView
@@ -97,7 +99,7 @@ class UserManagementController:
             QMessageBox.warning(self._view, "Cannot Assign Role", "No assignable roles are available.")
             return
 
-        labels = [f"{item.name} ({item.code})" for item in role_options]
+        labels =[f"{item.name} ({item.code})" for item in role_options]
         selected_label, ok = QInputDialog.getItem(
             self._view,
             "Assign Role",
@@ -117,6 +119,8 @@ class UserManagementController:
                 actor_office_id=self._user.office_id,
             )
             self._refresh()
+            # AUDIT LOG HOOK:
+            AuditService.log_action("ASSIGN_ROLE", "account", account_id, f"Assigned role {selected_role_code}")
         except (NotFoundError, OperationNotAllowedError, ValidationError) as exc:
             QMessageBox.warning(self._view, "Cannot Assign Role", str(exc))
         except Exception as exc:
@@ -139,6 +143,8 @@ class UserManagementController:
                 actor_office_id=self._user.office_id,
             )
             self._refresh()
+            # AUDIT LOG HOOK:
+            AuditService.log_action("APPROVE_ACCOUNT", "account", account_id, "Approved user account")
         except (NotFoundError, OperationNotAllowedError, ValidationError) as exc:
             QMessageBox.warning(self._view, "Cannot Approve Account", str(exc))
         except Exception as exc:

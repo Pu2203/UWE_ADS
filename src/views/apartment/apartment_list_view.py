@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.core.enums import ApartmentStatus, ApartmentType
+from src.core.enums import ApartmentStatus
 from src.services.apartment_service import ApartmentRow
 
 _STATUS_COLORS: dict[str, QColor] = {
@@ -26,8 +26,32 @@ _STATUS_COLORS: dict[str, QColor] = {
     "INACTIVE": QColor("#f5f5f5"),
 }
 
+_APARTMENT_TYPE_OPTIONS: list[tuple[str, str]] = [
+    ("Apartment", "APARTMENT"),
+    ("Flat Shared", "FLAT_SHARED"),
+    ("Flat", "FLAT"),
+    ("Studio", "STUDIO"),
+]
+
+_APARTMENT_TYPE_LABELS: dict[str, str] = {
+    "APARTMENT": "Apartment",
+    "FLAT_SHARED": "Flat Shared",
+    "FLAT": "Flat",
+    "STUDIO": "Studio",
+}
+
 _COLUMNS = [
-    "Unit #", "Building", "City", "Type", "Beds", "Baths", "Sq Ft", "Rent/mo", "Status"
+    "Unit #",
+    "Building",
+    "City",
+    "Type",
+    "Beds",
+    "Baths",
+    "Max Tenancy",
+    "Available Tenancy",
+    "Sq Ft",
+    "Rent/mo",
+    "Status",
 ]
 
 
@@ -40,6 +64,7 @@ class ApartmentListView(QWidget):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self._row_ids: list[int] = []
+        self._allow_edit_delete = True
         self._build_ui()
 
     # ------------------------------------------------------------------ #
@@ -75,8 +100,8 @@ class ApartmentListView(QWidget):
         self._type_combo = QComboBox()
         self._type_combo.setMinimumWidth(130)
         self._type_combo.addItem("All Types", userData=None)
-        for apt_type in ApartmentType:
-            self._type_combo.addItem(apt_type.label, userData=apt_type.value)
+        for label, code in _APARTMENT_TYPE_OPTIONS:
+            self._type_combo.addItem(label, userData=code)
         self._type_combo.currentIndexChanged.connect(self._emit_filter)
         filter_bar.addWidget(QLabel("Type:"))
         filter_bar.addWidget(self._type_combo)
@@ -163,6 +188,8 @@ class ApartmentListView(QWidget):
                 type_label,
                 str(apt.bedrooms),
                 str(apt.bathrooms),
+                str(apt.max_tenants),
+                str(apt.available_tenants),
                 f"{apt.square_feet:,}",
                 f"£{apt.monthly_rent:,.2f}",
                 status_label,
@@ -176,6 +203,10 @@ class ApartmentListView(QWidget):
                 self._table.setItem(r, c, item)
 
         self._count_label.setText(f"{len(rows)} apartment{'s' if len(rows) != 1 else ''}")
+        self._on_selection_changed()
+
+    def set_edit_delete_enabled(self, enabled: bool) -> None:
+        self._allow_edit_delete = bool(enabled)
         self._on_selection_changed()
 
     # ------------------------------------------------------------------ #
@@ -193,8 +224,8 @@ class ApartmentListView(QWidget):
 
     def _on_selection_changed(self) -> None:
         has_selection = self._selected_id() is not None
-        self._edit_btn.setEnabled(has_selection)
-        self._delete_btn.setEnabled(has_selection)
+        self._edit_btn.setEnabled(self._allow_edit_delete and has_selection)
+        self._delete_btn.setEnabled(self._allow_edit_delete and has_selection)
 
     def _on_edit_clicked(self) -> None:
         apt_id = self._selected_id()
@@ -207,6 +238,8 @@ class ApartmentListView(QWidget):
             self.delete_requested.emit(apt_id)
 
     def _on_row_double_clicked(self) -> None:
+        if not self._allow_edit_delete:
+            return
         apt_id = self._selected_id()
         if apt_id is not None:
             self.edit_requested.emit(apt_id)
@@ -223,10 +256,7 @@ class ApartmentListView(QWidget):
 # ── Pure helpers ────────────────────────────────────────────────────────────
 
 def _type_label(value: str) -> str:
-    try:
-        return ApartmentType(value).label
-    except ValueError:
-        return value or "—"
+    return _APARTMENT_TYPE_LABELS.get(value, value or "—")
 
 
 def _status_label(value: str) -> str:

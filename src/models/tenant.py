@@ -1,22 +1,41 @@
 from __future__ import annotations
-from datetime import datetime
-from sqlalchemy import DateTime, Enum, ForeignKey, func
-from sqlalchemy.orm import Mapped, mapped_column
-from src.models.base import Base
+
+from datetime import date
 
 
-class Tenant(Base):
-    __tablename__ = "tenant"
+class Tenant:
+    def __init__(
+        self,
+        tenant_id: int,
+        first_name: str,
+        last_name: str,
+        email: str,
+        phone: str | None,
+        ni_cipher: str | None,
+        ni_hash: str | None,
+        dob: date | None,
+        occupation: str | None,
+        status: str,
+    ) -> None:
+        self._tenant_id = tenant_id
+        self._first_name = first_name
+        self._last_name = last_name
+        self._email = email
+        self._phone = phone
+        self._ni_cipher = ni_cipher
+        self._ni_hash = ni_hash
+        self._dob = dob
+        self._occupation = occupation
+        self._status = status
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    created_by_employee_id: Mapped[int] = mapped_column(
-        ForeignKey("employee.id"), nullable=False
-    )
-    status: Mapped[str] = mapped_column(
-        Enum("ACTIVE", "INACTIVE", "BLACKLISTED", name="tenant_status_enum"),
-        nullable=False,
-        default="ACTIVE",
-    )
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime, server_default=func.now(), nullable=False
-    )
+    def request_early_termination(self) -> bool:
+        return self._status == "ACTIVE"
+
+    def update_contact_details(self, email: str | None = None, phone: str | None = None) -> None:
+        if email is not None:
+            self._email = email
+        if phone is not None:
+            self._phone = phone
+
+    def get_payment_history(self) -> list[dict[str, object]]:
+        return []

@@ -12,7 +12,7 @@ class Issue(Base):
     __tablename__ = "issue"
 
     id: Mapped[int] = mapped_column(primary_key=True)
-    apartment_unit_id: Mapped[int] = mapped_column(ForeignKey("apartment_unit.id"), nullable=False)
+    apartment_id: Mapped[int] = mapped_column(ForeignKey("apartment.id"), nullable=False)
     tenant_id: Mapped[int | None] = mapped_column(ForeignKey("tenant.id"), nullable=True)
     employee_id: Mapped[int | None] = mapped_column(ForeignKey("employee.id"), nullable=True)
     title: Mapped[str] = mapped_column(String(150), nullable=False)

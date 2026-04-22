@@ -13,6 +13,13 @@ from PySide6.QtWidgets import (
 from src.core.enums import ApartmentStatus, ApartmentType
 from src.services.apartment_service import ApartmentData
 
+_APARTMENT_TYPE_LABELS: dict[str, str] = {
+    "APARTMENT": "Apartment",
+    "FLAT_SHARED": "Flat Shared",
+    "FLAT": "Flat",
+    "STUDIO": "Studio",
+}
+
 
 class ApartmentDetailView(QDialog):
     """Read-only display of a single apartment's details."""
@@ -38,9 +45,15 @@ class ApartmentDetailView(QDialog):
         row("Type", _type_label(data.apartment_type))
         row("Bedrooms", str(data.bedrooms))
         row("Bathrooms", str(data.bathrooms))
+        row("Floor", str(data.floor) if data.floor is not None else "—")
+        row("Max Tenants", str(data.max_tenants))
+        row("Furnishing Type", data.furnishing_type or "—")
+        row("Parking Type", data.parking_type or "—")
+        row("Council Tax Band", data.council_tax_band or "—")
         row("Floor Area", f"{data.square_feet:,} sq ft")
         row("Monthly Rent", f"£{data.monthly_rent:,.2f}")
         row("Status", _status_label(data.status))
+        row("Description", data.description or "—")
 
         layout.addLayout(form)
 
@@ -50,6 +63,8 @@ class ApartmentDetailView(QDialog):
 
 
 def _type_label(value: str) -> str:
+    if value in _APARTMENT_TYPE_LABELS:
+        return _APARTMENT_TYPE_LABELS[value]
     try:
         return ApartmentType(value).label
     except ValueError:

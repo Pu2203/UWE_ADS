@@ -58,6 +58,7 @@ CREATE TABLE apartment (
     council_tax_band VARCHAR(10) NULL,
     square_feet DECIMAL(10,2) NULL,
     max_tenants INT NOT NULL DEFAULT 1,
+    is_student_only BOOLEAN NOT NULL DEFAULT FALSE,
     occupancy_status ENUM('AVAILABLE', 'OCCUPIED', 'MAINTENANCE', 'INACTIVE') NOT NULL DEFAULT 'AVAILABLE',
     monthly_rent DECIMAL(10,2) NOT NULL,
     description TEXT NULL,
@@ -223,6 +224,39 @@ CREATE TABLE lease_agreement (
     CONSTRAINT chk_lease_monthly_rent CHECK (monthly_rent >= 0),
     CONSTRAINT chk_lease_deposit_amount CHECK (deposit_amount >= 0),
     CONSTRAINT chk_lease_min_tenancy CHECK (minimum_tenancy_months >= 0)
+) ENGINE=InnoDB;
+
+CREATE TABLE lease_tenant (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    lease_id BIGINT UNSIGNED NOT NULL,
+    tenant_id BIGINT UNSIGNED NOT NULL,
+    is_lead_tenant BOOLEAN NOT NULL DEFAULT FALSE,
+    rent_share DECIMAL(10,2) NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT fk_lease_tenant_lease
+        FOREIGN KEY (lease_id) REFERENCES lease_agreement(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lease_tenant_tenant
+        FOREIGN KEY (tenant_id) REFERENCES tenant(id),
+    CONSTRAINT uq_lease_tenant UNIQUE (lease_id, tenant_id)
+) ENGINE=InnoDB;
+
+CREATE TABLE lease_change_request (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    lease_id BIGINT UNSIGNED NOT NULL,
+    tenant_id BIGINT UNSIGNED NOT NULL,
+    request_type ENUM('WHOLE_TERMINATION', 'TENANT_WITHDRAWAL_REPLACEMENT_REQUIRED') NOT NULL,
+    request_status ENUM('REQUESTED', 'APPROVED', 'REJECTED', 'FULFILLED') NOT NULL DEFAULT 'REQUESTED',
+    proposed_move_out_date DATE NULL,
+    approved_by_employee_id BIGINT UNSIGNED NULL,
+    notes TEXT NULL,
+    created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    CONSTRAINT fk_lease_change_request_lease
+        FOREIGN KEY (lease_id) REFERENCES lease_agreement(id) ON DELETE CASCADE,
+    CONSTRAINT fk_lease_change_request_tenant
+        FOREIGN KEY (tenant_id) REFERENCES tenant(id),
+    CONSTRAINT fk_lease_change_request_employee
+        FOREIGN KEY (approved_by_employee_id) REFERENCES employee(id)
 ) ENGINE=InnoDB;
 
 CREATE TABLE early_termination_request (

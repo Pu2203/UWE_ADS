@@ -21,6 +21,8 @@ class _FakeSession:
     def __init__(self, row):
         self._row = row
         self.updated_last_login = None
+        self.account_password_hash = "stored_hash"
+        self.updated_password_hash = None
 
     def __enter__(self):
         return self
@@ -34,6 +36,11 @@ class _FakeSession:
             return _FakeResult(self._row)
         if "UPDATE account SET last_login_at" in query_text:
             self.updated_last_login = params["last_login_at"]
+            return _FakeResult(None)
+        if "SELECT password_hash" in query_text:
+            return _FakeResult(SimpleNamespace(password_hash=self.account_password_hash))
+        if "UPDATE account SET password_hash" in query_text:
+            self.updated_password_hash = params["password_hash"]
             return _FakeResult(None)
         return _FakeResult(None)
 
@@ -119,15 +126,63 @@ def test_get_allowed_screens_returns_ordered_subset():
 
     screens = service.get_allowed_screens(user)
 
-    assert screens == ["Dashboard", "Payments", "Reports"]
+    assert screens == ["Dashboard", "User Settings", "Payments", "Reports"]
+
+
+def test_manager_has_user_management_and_user_settings_screens():
+    service = AuthService()
+    user = SimpleNamespace(role="manager")
+
+    screens = service.get_allowed_screens(user)
+
+    assert "User Settings" in screens
+    assert "User Management" in screens
 
 
 def test_can_access_screen_respects_role_and_location_scope():
     service = AuthService()
-    scoped_user = SimpleNamespace(role="manager", office_id=10)
+    scoped_user = SimpleNamespace(role="front-desk", office_id=10)
+    manager_user = SimpleNamespace(role="manager", office_id=10)
     global_user = SimpleNamespace(role="admin", office_id=None)
 
-    assert service.can_access_screen(scoped_user, "Reports", target_office_id=10) is True
-    assert service.can_access_screen(scoped_user, "Reports", target_office_id=11) is False
+    assert service.can_access_screen(scoped_user, "Apartments", target_office_id=10) is True
+    assert service.can_access_screen(scoped_user, "Apartments", target_office_id=11) is False
     assert service.can_access_screen(scoped_user, "Audit Logs") is False
+    assert service.can_access_screen(manager_user, "Reports", target_office_id=11) is True
     assert service.can_access_screen(global_user, "User Management", target_office_id=999) is True
+
+
+def test_change_password_rejects_short_or_same_password(monkeypatch):
+    fake_session = _FakeSession(_build_login_row())
+    service = AuthService()
+    monkeypatch.setattr(auth_service_module, "get_session", lambda: fake_session)
+
+    with pytest.raises(auth_service_module.ValidationError):
+        service.change_password(account_id=11, current_password="oldpass123", new_password="short")
+
+    with pytest.raises(auth_service_module.ValidationError):
+        service.change_password(account_id=11, current_password="samepass1", new_password="samepass1")
+
+
+def test_change_password_rejects_wrong_current_password(monkeypatch):
+    fake_session = _FakeSession(_build_login_row())
+    service = AuthService()
+    monkeypatch.setattr(auth_service_module, "get_session", lambda: fake_session)
+    monkeypatch.setattr(auth_service_module, "verify_password", lambda _p, _h: False)
+
+    with pytest.raises(auth_service_module.ValidationError):
+        service.change_password(account_id=11, current_password="wrongpass", new_password="newpass123")
+
+    assert fake_session.updated_password_hash is None
+
+
+def test_change_password_updates_hash_when_current_password_is_valid(monkeypatch):
+    fake_session = _FakeSession(_build_login_row())
+    service = AuthService()
+    monkeypatch.setattr(auth_service_module, "get_session", lambda: fake_session)
+    monkeypatch.setattr(auth_service_module, "verify_password", lambda _p, _h: True)
+    monkeypatch.setattr(auth_service_module, "hash_password", lambda _p: "new_hash")
+
+    service.change_password(account_id=11, current_password="oldpass123", new_password="newpass123")
+
+    assert fake_session.updated_password_hash == "new_hash"

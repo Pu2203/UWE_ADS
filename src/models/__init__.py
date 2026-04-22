@@ -1,6 +1,6 @@
 from src.models.account import Account
 from src.models.address import Address
-from src.models.apartment_unit import ApartmentUnit
+from src.models.apartment import Apartment
 from src.models.attachment import Attachment
 from src.models.audit_log import AuditLog
 from src.models.base import Base
@@ -15,6 +15,8 @@ from src.models.issue import Issue
 from src.models.late_payment_event import LatePaymentEvent
 from src.models.lease_agreement import LeaseAgreement
 from src.models.lease_attachment import LeaseAttachment
+from src.models.lease_change_request import LeaseChangeRequest
+from src.models.lease_tenant import LeaseTenant
 from src.models.notification import Notification
 from src.models.notification_invoice import NotificationInvoice
 from src.models.notification_issue import NotificationIssue
@@ -33,7 +35,6 @@ from src.models.work_log import WorkLog
 from src.models.work_order import WorkOrder
 
 # Backward-compatible aliases used in existing modules.
-Apartment = ApartmentUnit
 Lease = LeaseAgreement
 User = Account
 
@@ -41,7 +42,6 @@ __all__ = [
     "Account",
     "Address",
     "Apartment",
-    "ApartmentUnit",
     "Attachment",
     "AuditLog",
     "Base",
@@ -57,6 +57,8 @@ __all__ = [
     "Lease",
     "LeaseAgreement",
     "LeaseAttachment",
+    "LeaseChangeRequest",
+    "LeaseTenant",
     "Notification",
     "NotificationInvoice",
     "NotificationIssue",

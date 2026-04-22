@@ -53,13 +53,13 @@ class LeaseFormView(QDialog):
 		form.addRow("End Date *", self._end_date)
 
 		self._rent = QDoubleSpinBox()
-		self._rent.setRange(0, 999999.99)
+		self._rent.setRange(0.00, 999999.99)
 		self._rent.setDecimals(2)
 		self._rent.setPrefix("£ ")
 		form.addRow("Monthly Rent *", self._rent)
 
 		self._deposit = QDoubleSpinBox()
-		self._deposit.setRange(0, 999999.99)
+		self._deposit.setRange(0.00, 999999.99)
 		self._deposit.setDecimals(2)
 		self._deposit.setPrefix("£ ")
 		form.addRow("Deposit", self._deposit)
@@ -81,9 +81,29 @@ class LeaseFormView(QDialog):
 		layout.addWidget(buttons)
 
 	def _on_accept(self) -> None:
-		if self._tenant_combo.count() == 0 or self._apartment_combo.count() == 0:
-			QMessageBox.warning(self, "Validation", "Tenant and apartment are required.")
+		if self._tenant_combo.count() == 0:
+			QMessageBox.warning(self, "Validation", "A tenant must be selected.")
 			return
+
+		if self._apartment_combo.count() == 0:
+			QMessageBox.warning(self, "Validation", "An apartment must be selected.")
+			return
+
+		start_date = self._start_date.date().toPython()
+		end_date = self._end_date.date().toPython()
+
+		if end_date <= start_date:
+			QMessageBox.warning(self, "Validation", "End date must be after start date.")
+			return
+
+		if self._rent.value() <= 0:
+			QMessageBox.warning(self, "Validation", "Monthly rent must be greater than zero.")
+			return
+
+		if self._deposit.value() < 0:
+			QMessageBox.warning(self, "Validation", "Deposit cannot be negative.")
+			return
+
 		self.accept()
 
 	def get_data(self) -> LeaseData:

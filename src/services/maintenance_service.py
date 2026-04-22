@@ -107,6 +107,7 @@ class MaintenanceService:
         with get_session() as session:
             repo = MaintenanceRepository(session)
             reported_by_employee_id = data.reported_by_employee_id
+
             if reporter_account_id is not None:
                 reported_by_employee_id = repo.get_employee_id_by_account(
                     reporter_account_id,
@@ -116,6 +117,7 @@ class MaintenanceService:
                     raise NotFoundError(
                         "Current account is not linked to an employee in the current office."
                     )
+
             if not repo.apartment_exists(data.apartment_id, office_id=scope_office_id):
                 raise NotFoundError(f"Apartment {data.apartment_id} not found.")
             if data.tenant_id is not None and not repo.tenant_exists(data.tenant_id):
@@ -142,6 +144,7 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> int:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         if data.scheduled_end <= data.scheduled_start:
             raise ValidationError("Scheduled end time must be after scheduled start time.")
 
@@ -165,13 +168,12 @@ class MaintenanceService:
                     "This maintenance staff member is already assigned during that time."
                 )
 
-            domain = self._to_domain(request_record)
-            domain.schedule(data.scheduled_start.date())
             repo.update_request_schedule(
                 request_id=request_record.id,
-                scheduled_date=domain.scheduled_date or data.scheduled_start.date(),
-                request_status=domain.request_status,
+                scheduled_date=data.scheduled_start.date(),
+                request_status="SCHEDULED",
             )
+
             return repo.create_work_order(
                 maintenance_request_id=request_record.id,
                 assigned_to_employee_id=data.assigned_to_employee_id,
@@ -187,6 +189,7 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> None:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         with get_session() as session:
             repo = MaintenanceRepository(session)
             work_order = repo.get_work_order_by_id(work_order_id, office_id=scope_office_id)
@@ -206,9 +209,7 @@ class MaintenanceService:
                     f"Maintenance request {work_order.maintenance_request_id} not found."
                 )
 
-            domain = self._to_domain(request_record)
-            domain.start_progress()
-            repo.update_request_status(request_record.id, domain.request_status)
+            repo.update_request_status(request_record.id, "IN_PROGRESS")
             repo.update_work_order_status(work_order.id, "IN_PROGRESS")
 
     def complete_work_order(
@@ -218,6 +219,7 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> None:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         with get_session() as session:
             repo = MaintenanceRepository(session)
             work_order = repo.get_work_order_by_id(work_order_id, office_id=scope_office_id)
@@ -227,6 +229,7 @@ class MaintenanceService:
                 raise OperationNotAllowedError(
                     f"Cannot complete work order from status {work_order.status}."
                 )
+
             repo.update_work_order_status(work_order.id, "DONE")
 
     def add_work_log_for_minutes(
@@ -239,6 +242,7 @@ class MaintenanceService:
     ) -> int:
         if minutes <= 0:
             raise ValidationError("Work log minutes must be greater than zero.")
+
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
 
         with get_session() as session:
@@ -253,6 +257,7 @@ class MaintenanceService:
 
             ended_at = datetime.now()
             started_at = ended_at - timedelta(minutes=minutes)
+
             return repo.add_work_log(
                 work_order_id=work_order_id,
                 started_at=started_at,
@@ -271,6 +276,7 @@ class MaintenanceService:
             raise ValidationError("Resolved cost cannot be negative.")
         if data.time_taken_hours < 0:
             raise ValidationError("Time taken hours cannot be negative.")
+
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
 
         with get_session() as session:
@@ -283,16 +289,14 @@ class MaintenanceService:
                     "All work orders must be DONE or CANCELLED before resolving the request."
                 )
 
-            domain = self._to_domain(request_record)
-            domain.mark_resolved(data.resolved_cost, data.time_taken_hours)
-            resolved_date = data.resolved_date or domain.resolved_date or date.today()
+            resolved_date = data.resolved_date or date.today()
 
             repo.update_request_resolution(
                 request_id=request_record.id,
                 resolved_date=resolved_date,
                 resolved_cost=float(data.resolved_cost),
                 time_taken_hours=float(data.time_taken_hours),
-                request_status=domain.request_status,
+                request_status="RESOLVED",
             )
 
     def close_request(
@@ -302,15 +306,18 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> None:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         with get_session() as session:
             repo = MaintenanceRepository(session)
             request_record = repo.get_request_by_id(request_id, office_id=scope_office_id)
             if request_record is None:
                 raise NotFoundError(f"Maintenance request {request_id} not found.")
+            if request_record.request_status != "RESOLVED":
+                raise OperationNotAllowedError(
+                    "Only resolved maintenance requests can be closed."
+                )
 
-            domain = self._to_domain(request_record)
-            domain.close()
-            repo.update_request_status(request_id, domain.request_status)
+            repo.update_request_status(request_id, "CLOSED")
 
     def list_requests(
         self,
@@ -321,6 +328,7 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> list[MaintenanceRequestRow]:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         with get_session() as session:
             repo = MaintenanceRepository(session)
             records = repo.list_requests(
@@ -338,6 +346,7 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> list[WorkOrderRow]:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         with get_session() as session:
             repo = MaintenanceRepository(session)
             records = repo.list_work_orders_for_request(request_id, office_id=scope_office_id)
@@ -349,9 +358,13 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> list[OptionRow]:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         with get_session() as session:
             repo = MaintenanceRepository(session)
-            return [self._to_option_row(item) for item in repo.list_apartment_options(office_id=scope_office_id)]
+            return [
+                self._to_option_row(item)
+                for item in repo.list_apartment_options(office_id=scope_office_id)
+            ]
 
     def list_tenant_options(
         self,
@@ -359,9 +372,13 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> list[OptionRow]:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         with get_session() as session:
             repo = MaintenanceRepository(session)
-            return [self._to_option_row(item) for item in repo.list_tenant_options(office_id=scope_office_id)]
+            return [
+                self._to_option_row(item)
+                for item in repo.list_tenant_options(office_id=scope_office_id)
+            ]
 
     def list_staff_options(
         self,
@@ -369,31 +386,13 @@ class MaintenanceService:
         user_office_id: int | None = None,
     ) -> list[OptionRow]:
         scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+
         with get_session() as session:
             repo = MaintenanceRepository(session)
             return [
                 self._to_option_row(item)
                 for item in repo.list_maintenance_staff_options(office_id=scope_office_id)
             ]
-
-    @staticmethod
-    def _to_domain(record: MaintenanceRequestRecord) -> MaintenanceRequest:
-        return MaintenanceRequest(
-            request_id=record.id,
-            apartment_id=record.apartment_id,
-            description=record.description,
-            priority=record.priority,
-            request_status=record.request_status,
-            date_reported=record.date_reported,
-            scheduled_date=record.scheduled_date,
-            resolved_date=record.resolved_date,
-            resolved_cost=Decimal(str(record.resolved_cost))
-            if record.resolved_cost is not None
-            else None,
-            time_taken_hours=Decimal(str(record.time_taken_hours))
-            if record.time_taken_hours is not None
-            else None,
-        )
 
     @staticmethod
     def _to_request_row(record: MaintenanceRequestRecord) -> MaintenanceRequestRow:

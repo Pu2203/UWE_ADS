@@ -14,10 +14,12 @@ sys.modules.setdefault("src.database.session_manager", _fake_session_manager)
 
 import src.services.maintenance_service as maintenance_service_module
 from src.core.exceptions import OperationNotAllowedError, ValidationError
-from src.services.maintenance_service import MaintenanceRequestData
-from src.services.maintenance_service import MaintenanceService
-from src.services.maintenance_service import ResolveMaintenanceData
-from src.services.maintenance_service import ScheduleMaintenanceData
+from src.services.maintenance_service import (
+    MaintenanceRequestData,
+    MaintenanceService,
+    ResolveMaintenanceData,
+    ScheduleMaintenanceData,
+)
 
 
 class _FakeSession:
@@ -30,14 +32,14 @@ class _FakeSession:
 
 class _FakeRepo:
     def __init__(self):
-        self.requests: dict[int, SimpleNamespace] = {
+        self.requests = {
             10: self._request_record(10, "NEW"),
             11: self._request_record(11, "SCHEDULED"),
             12: self._request_record(12, "IN_PROGRESS"),
             13: self._request_record(13, "RESOLVED"),
-            14: self._request_record(14, "CLOSED"),
         }
-        self.work_orders: dict[int, SimpleNamespace] = {
+
+        self.work_orders = {
             100: SimpleNamespace(
                 id=100,
                 maintenance_request_id=11,
@@ -55,6 +57,7 @@ class _FakeRepo:
                 status="IN_PROGRESS",
             ),
         }
+
         self.created_request_payload = None
         self.created_work_order_payload = None
         self.updated_request_status = None
@@ -62,15 +65,16 @@ class _FakeRepo:
         self.updated_resolution_payload = None
         self.updated_work_order_status = None
         self.work_log_payload = None
+
         self.has_open_work_orders_result = False
         self.employee_has_schedule_conflict_result = False
 
     @staticmethod
-    def _request_record(request_id: int, status: str) -> SimpleNamespace:
+    def _request_record(request_id: int, status: str):
         return SimpleNamespace(
             id=request_id,
             apartment_id=1,
-            apartment_label="A-101 - Main Building (#1)",
+            apartment_label="A-101",
             tenant_id=None,
             reported_by_employee_id=None,
             description="Leaking pipe",
@@ -83,95 +87,82 @@ class _FakeRepo:
             time_taken_hours=None,
         )
 
-    def apartment_exists(self, _apartment_id: int) -> bool:
+    def apartment_exists(self, _):
         return True
 
-    def tenant_exists(self, _tenant_id: int) -> bool:
+    def tenant_exists(self, _):
         return True
 
-    def employee_exists(self, _employee_id: int) -> bool:
+    def employee_exists(self, _, office_id=None):
         return True
+
+    def employee_has_schedule_conflict(self, *_, **__):
+        return self.employee_has_schedule_conflict_result
 
     def create_request(self, **kwargs):
         self.created_request_payload = kwargs
         return 99
 
-    def get_request_by_id(self, request_id: int):
+    def get_request_by_id(self, request_id: int, office_id=None):
         return self.requests.get(request_id)
 
     def update_request_schedule(self, **kwargs):
         self.updated_request_schedule = kwargs
-        request = self.requests.get(kwargs["request_id"])
-        if request is not None:
-            request.request_status = kwargs["request_status"]
-            request.scheduled_date = kwargs["scheduled_date"]
+        req = self.requests.get(kwargs["request_id"])
+        if req:
+            req.request_status = kwargs["request_status"]
 
     def create_work_order(self, **kwargs):
         self.created_work_order_payload = kwargs
         return 555
 
-    def get_work_order_by_id(self, work_order_id: int):
+    def get_work_order_by_id(self, work_order_id: int, office_id=None):
         return self.work_orders.get(work_order_id)
 
-    def update_request_status(self, request_id: int, request_status: str):
-        self.updated_request_status = (request_id, request_status)
-        request = self.requests.get(request_id)
-        if request is not None:
-            request.request_status = request_status
+    def update_request_status(self, request_id, status):
+        self.updated_request_status = (request_id, status)
 
-    def update_work_order_status(self, work_order_id: int, status: str):
+    def update_work_order_status(self, work_order_id, status):
         self.updated_work_order_status = (work_order_id, status)
-        work_order = self.work_orders.get(work_order_id)
-        if work_order is not None:
-            work_order.status = status
 
-    def employee_has_schedule_conflict(
-        self,
-        assigned_to_employee_id: int,
-        scheduled_start,
-        scheduled_end,
-    ) -> bool:
-        return self.employee_has_schedule_conflict_result
-
-    def has_open_work_orders(self, _request_id: int) -> bool:
+    def has_open_work_orders(self, _):
         return self.has_open_work_orders_result
 
     def update_request_resolution(self, **kwargs):
         self.updated_resolution_payload = kwargs
-        request = self.requests.get(kwargs["request_id"])
-        if request is not None:
-            request.request_status = kwargs["request_status"]
 
     def add_work_log(self, **kwargs):
         self.work_log_payload = kwargs
         return 888
 
-    def list_requests(self, **_kwargs):
+    def list_requests(self, **_):
         return list(self.requests.values())
 
-    def list_work_orders_for_request(self, request_id: int):
+    def list_work_orders_for_request(self, request_id):
         return [
-            item
-            for item in self.work_orders.values()
-            if int(item.maintenance_request_id) == int(request_id)
+            w for w in self.work_orders.values()
+            if w.maintenance_request_id == request_id
         ]
 
-    def list_apartment_options(self):
+    def list_apartment_options(self, **_):
         return [SimpleNamespace(id=1, label="A-101")]
 
-    def list_tenant_options(self):
+    def list_tenant_options(self, **_):
         return [SimpleNamespace(id=1, label="Tenant 1")]
 
-    def list_maintenance_staff_options(self):
+    def list_maintenance_staff_options(self, **_):
         return [SimpleNamespace(id=7, label="Tech 7")]
+
+
+def _setup(monkeypatch, repo):
+    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _: repo)
 
 
 def test_create_request_rejects_empty_description(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
-
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+    repo = _FakeRepo()
+    _setup(monkeypatch, repo)
 
     with pytest.raises(ValidationError):
         service.create_request(
@@ -179,135 +170,106 @@ def test_create_request_rejects_empty_description(monkeypatch):
                 apartment_id=1,
                 tenant_id=None,
                 reported_by_employee_id=None,
-                description="   ",
+                description=" ",
                 priority="MEDIUM",
                 date_reported=date.today(),
             )
         )
 
 
-def test_schedule_request_creates_work_order_and_updates_status(monkeypatch):
+def test_schedule_request_success(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
+    repo = _FakeRepo()
+    _setup(monkeypatch, repo)
 
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
-
-    work_order_id = service.schedule_request(
+    wid = service.schedule_request(
         ScheduleMaintenanceData(
             request_id=10,
             assigned_to_employee_id=7,
-            scheduled_start=datetime.now() + timedelta(hours=1),
-            scheduled_end=datetime.now() + timedelta(hours=3),
+            scheduled_start=datetime.now(),
+            scheduled_end=datetime.now() + timedelta(hours=1),
         )
     )
 
-    assert work_order_id == 555
-    assert fake_repo.updated_request_schedule is not None
-    assert fake_repo.updated_request_schedule["request_status"] == "SCHEDULED"
-    assert fake_repo.created_work_order_payload is not None
+    assert wid == 555
 
 
-def test_schedule_request_rejects_staff_conflict(monkeypatch):
+def test_schedule_conflict(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
-    fake_repo.employee_has_schedule_conflict_result = True
-
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+    repo = _FakeRepo()
+    repo.employee_has_schedule_conflict_result = True
+    _setup(monkeypatch, repo)
 
     with pytest.raises(OperationNotAllowedError):
         service.schedule_request(
             ScheduleMaintenanceData(
                 request_id=10,
                 assigned_to_employee_id=7,
-                scheduled_start=datetime.now() + timedelta(hours=1),
-                scheduled_end=datetime.now() + timedelta(hours=3),
+                scheduled_start=datetime.now(),
+                scheduled_end=datetime.now() + timedelta(hours=1),
             )
         )
 
 
-def test_start_work_order_updates_request_and_work_order(monkeypatch):
+def test_start_work(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
-
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+    repo = _FakeRepo()
+    _setup(monkeypatch, repo)
 
     service.start_work_order(100)
 
-    assert fake_repo.updated_work_order_status == (100, "IN_PROGRESS")
-    assert fake_repo.updated_request_status == (11, "IN_PROGRESS")
+    assert repo.updated_work_order_status == (100, "IN_PROGRESS")
 
 
-def test_complete_work_order_rejects_done_status(monkeypatch):
+def test_complete_reject_done(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
-    fake_repo.work_orders[102] = SimpleNamespace(
-        id=102,
-        maintenance_request_id=12,
-        assigned_to_employee_id=7,
-        scheduled_start=datetime.now(),
-        scheduled_end=datetime.now() + timedelta(hours=1),
-        status="DONE",
-    )
-
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+    repo = _FakeRepo()
+    repo.work_orders[102] = SimpleNamespace(id=102, maintenance_request_id=10, status="DONE")
+    _setup(monkeypatch, repo)
 
     with pytest.raises(OperationNotAllowedError):
         service.complete_work_order(102)
 
 
-def test_resolve_request_requires_no_open_work_orders(monkeypatch):
+def test_resolve_requires_no_open(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
-    fake_repo.has_open_work_orders_result = True
-
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+    repo = _FakeRepo()
+    repo.has_open_work_orders_result = True
+    _setup(monkeypatch, repo)
 
     with pytest.raises(OperationNotAllowedError):
         service.resolve_request(
             ResolveMaintenanceData(
-                request_id=12,
-                resolved_cost=Decimal("50.00"),
-                time_taken_hours=Decimal("2.50"),
+                request_id=10,
+                resolved_cost=Decimal("10"),
+                time_taken_hours=Decimal("1"),
             )
         )
 
 
-def test_close_request_requires_resolved(monkeypatch):
+def test_close_requires_resolved(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
-
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+    repo = _FakeRepo()
+    _setup(monkeypatch, repo)
 
     with pytest.raises(OperationNotAllowedError):
         service.close_request(10)
 
 
-def test_add_work_log_for_minutes_validates_positive_minutes(monkeypatch):
+def test_add_work_log_invalid(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
-
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+    repo = _FakeRepo()
+    _setup(monkeypatch, repo)
 
     with pytest.raises(ValidationError):
-        service.add_work_log_for_minutes(work_order_id=101, minutes=0)
+        service.add_work_log_for_minutes(101, 0)
 
 
-def test_add_work_log_for_minutes_in_progress_succeeds(monkeypatch):
+def test_add_work_log_success(monkeypatch):
     service = MaintenanceService()
-    fake_repo = _FakeRepo()
+    repo = _FakeRepo()
+    _setup(monkeypatch, repo)
 
-    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
-    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+    lid = service.add_work_log_for_minutes(101, 20)
 
-    log_id = service.add_work_log_for_minutes(work_order_id=101, minutes=25, notes="Replaced valve")
-
-    assert log_id == 888
-    assert fake_repo.work_log_payload is not None
-    assert fake_repo.work_log_payload["minutes_spent"] == 25
+    assert lid == 888

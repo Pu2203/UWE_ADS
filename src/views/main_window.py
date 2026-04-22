@@ -124,6 +124,16 @@ class MainWindow(QMainWindow):
             from src.controllers.apartment_controller import ApartmentController
             ctrl = ApartmentController(user=self._user)
             self._controllers["Apartments"] = ctrl
+            return ctrl.get_view()        
+        if screen == "Tenants":
+            from src.controllers.tenant_controller import TenantController
+            ctrl = TenantController(user=self._user)
+            self._controllers["Tenants"] = ctrl
+            return ctrl.get_view()
+        if screen == "Complaints":
+            from src.controllers.complaint_controller import ComplaintController
+            ctrl = ComplaintController(user=self._user)
+            self._controllers["Complaints"] = ctrl
             return ctrl.get_view()
         if screen == "Leases":
             from src.controllers.lease_controller import LeaseController

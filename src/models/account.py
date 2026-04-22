@@ -1,68 +1,25 @@
 from __future__ import annotations
-
 from datetime import datetime
+from sqlalchemy import DateTime, Enum, String, func
+from sqlalchemy.orm import Mapped, mapped_column
+from src.models.base import Base
 
 
-class Account:
-    def __init__(
-        self,
-        account_id: int,
-        username: str,
-        password_hash: str,
-        status: str,
-        account_type: str,
-        login_time: datetime | None = None,
-    ) -> None:
-        self._account_id = account_id
-        self._username = username
-        self._password_hash = password_hash
-        self._status = status
-        self._account_type = account_type
-        self._login_time = login_time
+class Account(Base):
+    __tablename__ = "account"
 
-    @property
-    def account_id(self) -> int:
-        return self._account_id
-
-    @property
-    def username(self) -> str:
-        return self._username
-
-    @property
-    def password_hash(self) -> str:
-        return self._password_hash
-
-    @password_hash.setter
-    def password_hash(self, value: str) -> None:
-        self._password_hash = value
-
-    @property
-    def status(self) -> str:
-        return self._status
-
-    @status.setter
-    def status(self, value: str) -> None:
-        self._status = value
-
-    @property
-    def account_type(self) -> str:
-        return self._account_type
-
-    @property
-    def login_time(self) -> datetime | None:
-        return self._login_time
-
-    def login(self) -> bool:
-        if self._status != "ACTIVE":
-            return False
-        self._login_time = datetime.now()
-        return True
-
-    def logout(self) -> None:
-        self._login_time = None
-
-    def change_role(self, account_type: str) -> None:
-        self._account_type = account_type
-
-    def reset_password(self, new_password_hash: str) -> None:
-        self._password_hash = new_password_hash
+    id: Mapped[int] = mapped_column(primary_key=True)
+    username: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
+    account_type: Mapped[str] = mapped_column(
+        Enum("EMPLOYEE", "TENANT", name="account_type_enum"), nullable=False
+    )
+    status: Mapped[str] = mapped_column(
+        Enum("ACTIVE", "LOCKED", "DISABLED", name="account_status_enum"),
+        nullable=False, default="ACTIVE",
+    )
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime, server_default=func.now(), onupdate=func.now(), nullable=False
+    )

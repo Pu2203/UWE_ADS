@@ -5,6 +5,7 @@ from src.models.attachment import Attachment
 from src.models.audit_log import AuditLog
 from src.models.base import Base
 from src.models.building import Building
+from src.models.complaint import Complaint
 from src.models.deposit import Deposit
 from src.models.early_termination_request import EarlyTerminationRequest
 from src.models.employee import Employee
@@ -46,6 +47,7 @@ __all__ = [
     "AuditLog",
     "Base",
     "Building",
+    "Complaint",
     "Deposit",
     "EarlyTerminationRequest",
     "Employee",

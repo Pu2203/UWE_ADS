@@ -1,23 +1,15 @@
 from __future__ import annotations
+from sqlalchemy import String
+from sqlalchemy.orm import Mapped, mapped_column
+from src.models.base import Base
 
 
+class Address(Base):
+    __tablename__ = "address"
 
-class Address:
-    def __init__(
-        self,
-        address_id: int,
-        building_name: str,
-        street: str,
-        city: str,
-        postcode: str,
-        country: str,
-    ) -> None:
-        self._address_id = address_id
-        self._building_name = building_name
-        self._street = street
-        self._city = city
-        self._postcode = postcode
-        self._country = country
-
-    def get_full_address(self) -> str:
-        return f"{self._building_name}, {self._street}, {self._city}, {self._postcode}, {self._country}"
+    id: Mapped[int] = mapped_column(primary_key=True)
+    line1: Mapped[str] = mapped_column(String(200), nullable=False)
+    line2: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    city: Mapped[str] = mapped_column(String(100), nullable=False)
+    postcode: Mapped[str] = mapped_column(String(20), nullable=False)
+    country: Mapped[str] = mapped_column(String(100), nullable=False, default="United Kingdom")

@@ -62,6 +62,7 @@ class _FakeRepo:
         self.updated_work_order_status = None
         self.work_log_payload = None
         self.has_open_work_orders_result = False
+        self.account_employee_lookup: dict[int, int] = {1: 7}
 
     @staticmethod
     def _request_record(request_id: int, status: str) -> SimpleNamespace:
@@ -81,20 +82,24 @@ class _FakeRepo:
             time_taken_hours=None,
         )
 
-    def apartment_exists(self, _apartment_id: int) -> bool:
+    def apartment_exists(self, _apartment_id: int, office_id=None) -> bool:
         return True
 
     def tenant_exists(self, _tenant_id: int) -> bool:
         return True
 
-    def employee_exists(self, _employee_id: int) -> bool:
+    def employee_exists(self, _employee_id: int, office_id=None) -> bool:
         return True
+
+    def get_employee_id_by_account(self, account_id: int, office_id=None):
+        _ = office_id
+        return self.account_employee_lookup.get(account_id)
 
     def create_request(self, **kwargs):
         self.created_request_payload = kwargs
         return 99
 
-    def get_request_by_id(self, request_id: int):
+    def get_request_by_id(self, request_id: int, office_id=None):
         return self.requests.get(request_id)
 
     def update_request_schedule(self, **kwargs):
@@ -108,7 +113,7 @@ class _FakeRepo:
         self.created_work_order_payload = kwargs
         return 555
 
-    def get_work_order_by_id(self, work_order_id: int):
+    def get_work_order_by_id(self, work_order_id: int, office_id=None):
         return self.work_orders.get(work_order_id)
 
     def update_request_status(self, request_id: int, request_status: str):
@@ -139,20 +144,20 @@ class _FakeRepo:
     def list_requests(self, **_kwargs):
         return list(self.requests.values())
 
-    def list_work_orders_for_request(self, request_id: int):
+    def list_work_orders_for_request(self, request_id: int, office_id=None):
         return [
             item
             for item in self.work_orders.values()
             if int(item.maintenance_request_id) == int(request_id)
         ]
 
-    def list_apartment_options(self):
+    def list_apartment_options(self, office_id=None):
         return [SimpleNamespace(id=1, label="A-101")]
 
-    def list_tenant_options(self):
+    def list_tenant_options(self, office_id=None):
         return [SimpleNamespace(id=1, label="Tenant 1")]
 
-    def list_maintenance_staff_options(self):
+    def list_maintenance_staff_options(self, office_id=None):
         return [SimpleNamespace(id=7, label="Tech 7")]
 
 
@@ -196,6 +201,49 @@ def test_schedule_request_creates_work_order_and_updates_status(monkeypatch):
     assert fake_repo.updated_request_schedule is not None
     assert fake_repo.updated_request_schedule["request_status"] == "SCHEDULED"
     assert fake_repo.created_work_order_payload is not None
+
+
+def test_create_request_defaults_reporter_to_current_account_employee(monkeypatch):
+    service = MaintenanceService()
+    fake_repo = _FakeRepo()
+    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+
+    service.create_request(
+        MaintenanceRequestData(
+            apartment_id=1,
+            tenant_id=None,
+            reported_by_employee_id=None,
+            description="Window lock broken",
+            priority="LOW",
+            date_reported=date.today(),
+        ),
+        reporter_account_id=1,
+    )
+
+    assert fake_repo.created_request_payload is not None
+    assert fake_repo.created_request_payload["reported_by_employee_id"] == 7
+
+
+def test_create_request_raises_when_current_account_has_no_employee(monkeypatch):
+    service = MaintenanceService()
+    fake_repo = _FakeRepo()
+    fake_repo.account_employee_lookup.clear()
+    monkeypatch.setattr(maintenance_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(maintenance_service_module, "MaintenanceRepository", lambda _s: fake_repo)
+
+    with pytest.raises(NotFoundError):
+        service.create_request(
+            MaintenanceRequestData(
+                apartment_id=1,
+                tenant_id=None,
+                reported_by_employee_id=None,
+                description="Boiler issue",
+                priority="HIGH",
+                date_reported=date.today(),
+            ),
+            reporter_account_id=999,
+        )
 
 
 def test_start_work_order_updates_request_and_work_order(monkeypatch):

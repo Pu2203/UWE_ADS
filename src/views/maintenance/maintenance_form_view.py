@@ -22,13 +22,11 @@ class MaintenanceFormView(QDialog):
         self,
         apartments: list[tuple[int, str]],
         tenants: list[tuple[int, str]],
-        reporters: list[tuple[int, str]],
         parent=None,
     ) -> None:
         super().__init__(parent)
         self._apartments = apartments
         self._tenants = tenants
-        self._reporters = reporters
         self.setWindowTitle("Report Maintenance Request")
         self.setMinimumWidth(480)
         self._build_ui()
@@ -48,12 +46,6 @@ class MaintenanceFormView(QDialog):
         for tenant_id, label in self._tenants:
             self._tenant_combo.addItem(label, tenant_id)
         form.addRow("Tenant", self._tenant_combo)
-
-        self._reported_by_combo = QComboBox()
-        self._reported_by_combo.addItem("None", None)
-        for employee_id, label in self._reporters:
-            self._reported_by_combo.addItem(label, employee_id)
-        form.addRow("Reported By Employee", self._reported_by_combo)
 
         self._priority_combo = QComboBox()
         for value in ["LOW", "MEDIUM", "HIGH", "CRITICAL"]:
@@ -99,7 +91,6 @@ class MaintenanceFormView(QDialog):
         return MaintenanceRequestData(
             apartment_id=int(self._apartment_combo.currentData()),
             tenant_id=self._tenant_combo.currentData(),
-            reported_by_employee_id=self._reported_by_combo.currentData(),
             description=self._description_input.toPlainText().strip(),
             priority=str(self._priority_combo.currentData()),
             date_reported=reported_date,

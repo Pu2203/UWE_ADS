@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from decimal import Decimal
+
 from PySide6.QtWidgets import QDialog, QMessageBox
 from sqlalchemy import text
 
@@ -16,6 +18,7 @@ class LeaseController:
 		self._user = user
 		self._service = LeaseService()
 		self._view = LeaseListView()
+		self._status_filter: str | None = None
 		self._connect_signals()
 		self._refresh()
 
@@ -26,10 +29,50 @@ class LeaseController:
 		self._view.create_requested.connect(self._on_create)
 		self._view.activate_requested.connect(self._on_activate)
 		self._view.end_requested.connect(self._on_end)
+		self._view.terminate_requested.connect(self._on_terminate)
+		self._view.refresh_requested.connect(self._refresh)
+		self._view.status_filter_changed.connect(self._on_status_filter_changed)
 
 	def _refresh(self) -> None:
-		rows = self._service.list_leases()
-		self._view.load_data(rows)
+		rows = self._service.list_leases(lease_status=self._status_filter)
+		tenant_labels, apartment_labels, tenant_counts = self._fetch_display_maps()
+		self._view.load_data(
+			rows,
+			tenant_labels=tenant_labels,
+			apartment_labels=apartment_labels,
+			tenant_counts=tenant_counts,
+		)
+
+	def _fetch_display_maps(self) -> tuple[dict[int, str], dict[int, str], dict[int, int]]:
+		with get_session() as session:
+			tenant_rows = session.execute(
+				text(
+					"SELECT t.id, "
+					"COALESCE(NULLIF(TRIM(CONCAT(COALESCE(tp.first_name, ''), ' ', COALESCE(tp.last_name, ''))), ''), "
+					"CONCAT('Tenant #', t.id)) AS label "
+					"FROM tenant t "
+					"LEFT JOIN tenant_profile tp ON tp.tenant_id = t.id"
+				)
+			).all()
+			apartment_rows = session.execute(
+				text(
+					"SELECT ap.id, "
+					"CONCAT(ap.apartment_number, ' (#', ap.id, ')') AS label "
+					"FROM apartment ap"
+				)
+			).all()
+			tenant_count_rows = session.execute(
+				text(
+					"SELECT lease_id, COUNT(*) AS tenant_count "
+					"FROM lease_tenant "
+					"GROUP BY lease_id"
+				)
+			).all()
+
+		tenant_labels = {int(row.id): str(row.label) for row in tenant_rows}
+		apartment_labels = {int(row.id): str(row.label) for row in apartment_rows}
+		tenant_counts = {int(row.lease_id): int(row.tenant_count) for row in tenant_count_rows}
+		return tenant_labels, apartment_labels, tenant_counts
 
 	def _on_create(self) -> None:
 		# Keep this lightweight for now: IDs as labels from SQL lookups.
@@ -44,13 +87,39 @@ class LeaseController:
 			).all()
 			apartment_rows = session.execute(
 				text(
-					"SELECT id, CONCAT(apartment_number, ' (#', id, ')') AS label "
-					"FROM apartment WHERE occupancy_status = 'AVAILABLE' ORDER BY apartment_number"
+					"SELECT ap.id, "
+					"CONCAT(ap.apartment_number, ' (#', ap.id, ') - Slots: ', "
+					"GREATEST(ap.max_tenants - COALESCE(cap.assigned_tenants, 0), 0)) AS label, "
+					"ap.monthly_rent "
+					"FROM apartment ap "
+					"LEFT JOIN ("
+					"SELECT x.apartment_id, SUM(x.assigned_tenants) AS assigned_tenants "
+					"FROM ("
+					"SELECT la.apartment_id, COUNT(lt.id) AS assigned_tenants "
+					"FROM lease_agreement la "
+					"JOIN lease_tenant lt ON lt.lease_id = la.id "
+					"WHERE la.lease_status IN ('ACTIVE', 'PENDING') "
+					"GROUP BY la.apartment_id "
+					"UNION ALL "
+					"SELECT la.apartment_id, COUNT(*) AS assigned_tenants "
+					"FROM lease_agreement la "
+					"WHERE la.lease_status IN ('ACTIVE', 'PENDING') "
+					"AND NOT EXISTS (SELECT 1 FROM lease_tenant lt2 WHERE lt2.lease_id = la.id) "
+					"GROUP BY la.apartment_id"
+					") x "
+					"GROUP BY x.apartment_id"
+					") cap ON cap.apartment_id = ap.id "
+					"WHERE ap.occupancy_status = 'AVAILABLE' "
+					"AND ap.max_tenants > COALESCE(cap.assigned_tenants, 0) "
+					"ORDER BY ap.apartment_number"
 				)
 			).all()
 
 		tenants = [(int(r.id), str(r.label)) for r in tenant_rows]
-		apartments = [(int(r.id), str(r.label)) for r in apartment_rows]
+		apartments = [
+			(int(r.id), str(r.label), Decimal(str(r.monthly_rent)))
+			for r in apartment_rows
+		]
 		dialog = LeaseFormView(tenants=tenants, apartments=apartments, parent=self._view)
 		if dialog.exec() == QDialog.DialogCode.Accepted:
 			data = dialog.get_data()
@@ -79,3 +148,24 @@ class LeaseController:
 			QMessageBox.warning(self._view, "Cannot End Lease", str(exc))
 		except Exception as exc:
 			QMessageBox.critical(self._view, "Error", str(exc))
+
+	def _on_terminate(self, lease_id: int) -> None:
+		confirm = QMessageBox.question(
+			self._view,
+			"Terminate Lease",
+			"Terminate this lease immediately?",
+			QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+		)
+		if confirm != QMessageBox.StandardButton.Yes:
+			return
+		try:
+			self._service.end_lease(lease_id, terminated=True)
+			self._refresh()
+		except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
+			QMessageBox.warning(self._view, "Cannot Terminate Lease", str(exc))
+		except Exception as exc:
+			QMessageBox.critical(self._view, "Error", str(exc))
+
+	def _on_status_filter_changed(self, status: object) -> None:
+		self._status_filter = str(status) if status else None
+		self._refresh()

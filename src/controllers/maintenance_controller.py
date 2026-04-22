@@ -37,25 +37,51 @@ class MaintenanceController:
         self._view.close_requested.connect(self._on_close)
 
     def _refresh(self) -> None:
-        rows = self._service.list_requests()
+        rows = self._service.list_requests(
+            user_role=self._user.role,
+            user_office_id=self._user.office_id,
+        )
         self._view.load_requests(rows)
         selected_request = self._view.selected_request_id()
         if selected_request is None:
             self._view.load_work_orders([])
             return
-        self._view.load_work_orders(self._service.list_work_orders(selected_request))
+        self._view.load_work_orders(
+            self._service.list_work_orders(
+                selected_request,
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
+        )
 
     def _on_request_selected(self, request_id: object) -> None:
         if request_id is None:
             self._view.load_work_orders([])
             return
-        self._view.load_work_orders(self._service.list_work_orders(int(request_id)))
+        self._view.load_work_orders(
+            self._service.list_work_orders(
+                int(request_id),
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
+        )
 
     def _on_create(self) -> None:
         try:
-            apartments = [(item.id, item.label) for item in self._service.list_apartment_options()]
-            tenants = [(item.id, item.label) for item in self._service.list_tenant_options()]
-            reporters = [(item.id, item.label) for item in self._service.list_staff_options()]
+            apartments = [
+                (item.id, item.label)
+                for item in self._service.list_apartment_options(
+                    user_role=self._user.role,
+                    user_office_id=self._user.office_id,
+                )
+            ]
+            tenants = [
+                (item.id, item.label)
+                for item in self._service.list_tenant_options(
+                    user_role=self._user.role,
+                    user_office_id=self._user.office_id,
+                )
+            ]
         except Exception as exc:
             QMessageBox.warning(
                 self._view,
@@ -75,7 +101,6 @@ class MaintenanceController:
         dialog = MaintenanceFormView(
             apartments=apartments,
             tenants=tenants,
-            reporters=reporters,
             parent=self._view,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
@@ -83,7 +108,12 @@ class MaintenanceController:
 
         data = dialog.get_data()
         try:
-            self._service.create_request(data)
+            self._service.create_request(
+                data,
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+                reporter_account_id=self._user.id,
+            )
             self._refresh()
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Create Request", str(exc))
@@ -91,7 +121,13 @@ class MaintenanceController:
             QMessageBox.critical(self._view, "Error", str(exc))
 
     def _on_schedule(self, request_id: int) -> None:
-        staff_options = [(item.id, item.label) for item in self._service.list_staff_options()]
+        staff_options = [
+            (item.id, item.label)
+            for item in self._service.list_staff_options(
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
+        ]
         if not staff_options:
             QMessageBox.warning(
                 self._view,
@@ -106,7 +142,11 @@ class MaintenanceController:
 
         data = dialog.get_data()
         try:
-            self._service.schedule_request(data)
+            self._service.schedule_request(
+                data,
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
             self._refresh()
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Schedule Request", str(exc))
@@ -115,7 +155,11 @@ class MaintenanceController:
 
     def _on_start_work(self, work_order_id: int) -> None:
         try:
-            self._service.start_work_order(work_order_id)
+            self._service.start_work_order(
+                work_order_id,
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
             self._refresh()
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Start Work", str(exc))
@@ -124,7 +168,11 @@ class MaintenanceController:
 
     def _on_complete_work(self, work_order_id: int) -> None:
         try:
-            self._service.complete_work_order(work_order_id)
+            self._service.complete_work_order(
+                work_order_id,
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
             self._refresh()
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Complete Work", str(exc))
@@ -149,7 +197,13 @@ class MaintenanceController:
             "Notes (optional):",
         )
         try:
-            self._service.add_work_log_for_minutes(work_order_id=work_order_id, minutes=minutes, notes=notes)
+            self._service.add_work_log_for_minutes(
+                work_order_id=work_order_id,
+                minutes=minutes,
+                notes=notes,
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
             self._refresh()
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Add Work Log", str(exc))
@@ -187,7 +241,9 @@ class MaintenanceController:
                     request_id=request_id,
                     resolved_cost=Decimal(str(resolved_cost)),
                     time_taken_hours=Decimal(str(hours)),
-                )
+                ),
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
             )
             self._refresh()
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
@@ -197,7 +253,11 @@ class MaintenanceController:
 
     def _on_close(self, request_id: int) -> None:
         try:
-            self._service.close_request(request_id)
+            self._service.close_request(
+                request_id,
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
             self._refresh()
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Close Request", str(exc))

@@ -22,6 +22,7 @@ class MaintenanceRequestRecord:
     resolved_date: date | None
     resolved_cost: float | None
     time_taken_hours: float | None
+    reporter_label: str | None = None
 
 
 @dataclass
@@ -57,11 +58,19 @@ class MaintenanceRepository:
             return False
         return bool(int(row.total or 0))
 
-    def apartment_exists(self, apartment_id: int) -> bool:
-        row = self._session.execute(
-            text("SELECT 1 FROM apartment WHERE id = :id LIMIT 1"),
-            {"id": apartment_id},
-        ).first()
+    def apartment_exists(self, apartment_id: int, office_id: int | None = None) -> bool:
+        query = (
+            "SELECT 1 "
+            "FROM apartment ap "
+            "JOIN building b ON b.id = ap.building_id "
+            "WHERE ap.id = :id "
+        )
+        params: dict[str, object] = {"id": apartment_id}
+        if office_id is not None:
+            query += "AND b.office_id = :office_id "
+            params["office_id"] = office_id
+        query += "LIMIT 1"
+        row = self._session.execute(text(query), params).first()
         return row is not None
 
     def tenant_exists(self, tenant_id: int) -> bool:
@@ -71,12 +80,36 @@ class MaintenanceRepository:
         ).first()
         return row is not None
 
-    def employee_exists(self, employee_id: int) -> bool:
-        row = self._session.execute(
-            text("SELECT 1 FROM employee WHERE id = :id LIMIT 1"),
-            {"id": employee_id},
-        ).first()
+    def employee_exists(self, employee_id: int, office_id: int | None = None) -> bool:
+        query = "SELECT 1 FROM employee WHERE id = :id "
+        params: dict[str, object] = {"id": employee_id}
+        if office_id is not None:
+            query += "AND office_id = :office_id "
+            params["office_id"] = office_id
+        query += "LIMIT 1"
+        row = self._session.execute(text(query), params).first()
         return row is not None
+
+    def get_employee_id_by_account(
+        self,
+        account_id: int,
+        office_id: int | None = None,
+    ) -> int | None:
+        query = (
+            "SELECT e.id AS employee_id "
+            "FROM employee_account ea "
+            "JOIN employee e ON e.id = ea.employee_id "
+            "WHERE ea.account_id = :account_id "
+        )
+        params: dict[str, object] = {"account_id": account_id}
+        if office_id is not None:
+            query += "AND e.office_id = :office_id "
+            params["office_id"] = office_id
+        query += "LIMIT 1"
+        row = self._session.execute(text(query), params).first()
+        if row is None:
+            return None
+        return int(row.employee_id)
 
     def create_request(
         self,
@@ -104,20 +137,31 @@ class MaintenanceRepository:
         )
         return int(self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
 
-    def get_request_by_id(self, request_id: int) -> MaintenanceRequestRecord | None:
-        row = self._session.execute(
-            text(
-                "SELECT mr.id, mr.apartment_id, mr.tenant_id, mr.reported_by_employee_id, "
-                "mr.description, mr.priority, mr.request_status, mr.date_reported, mr.scheduled_date, "
-                "mr.resolved_date, mr.resolved_cost, mr.time_taken_hours, "
-                "CONCAT(ap.apartment_number, ' - ', b.building_name, ' (#', ap.id, ')') AS apartment_label "
-                "FROM maintenance_request mr "
-                "JOIN apartment ap ON ap.id = mr.apartment_id "
-                "JOIN building b ON b.id = ap.building_id "
-                "WHERE mr.id = :id"
-            ),
-            {"id": request_id},
-        ).first()
+    def get_request_by_id(
+        self,
+        request_id: int,
+        office_id: int | None = None,
+    ) -> MaintenanceRequestRecord | None:
+        query = (
+            "SELECT mr.id, mr.apartment_id, mr.tenant_id, mr.reported_by_employee_id, "
+            "mr.description, mr.priority, mr.request_status, mr.date_reported, mr.scheduled_date, "
+            "mr.resolved_date, mr.resolved_cost, mr.time_taken_hours, "
+            "CASE "
+            "WHEN rep.id IS NULL THEN NULL "
+            "ELSE CONCAT(rep.first_name, ' ', rep.last_name, ' (#', rep.id, ')') "
+            "END AS reporter_label, "
+            "CONCAT(ap.apartment_number, ' - ', b.building_name, ' (#', ap.id, ')') AS apartment_label "
+            "FROM maintenance_request mr "
+            "LEFT JOIN employee rep ON rep.id = mr.reported_by_employee_id "
+            "JOIN apartment ap ON ap.id = mr.apartment_id "
+            "JOIN building b ON b.id = ap.building_id "
+            "WHERE mr.id = :id "
+        )
+        params: dict[str, object] = {"id": request_id}
+        if office_id is not None:
+            query += "AND b.office_id = :office_id "
+            params["office_id"] = office_id
+        row = self._session.execute(text(query), params).first()
         if row is None:
             return None
         return MaintenanceRequestRecord(
@@ -136,6 +180,7 @@ class MaintenanceRepository:
             resolved_date=row.resolved_date,
             resolved_cost=float(row.resolved_cost) if row.resolved_cost is not None else None,
             time_taken_hours=float(row.time_taken_hours) if row.time_taken_hours is not None else None,
+            reporter_label=str(row.reporter_label).strip() if row.reporter_label is not None else None,
         )
 
     def list_requests(
@@ -143,13 +188,19 @@ class MaintenanceRepository:
         request_status: str | None = None,
         priority: str | None = None,
         apartment_id: int | None = None,
+        office_id: int | None = None,
     ) -> list[MaintenanceRequestRecord]:
         query = (
             "SELECT mr.id, mr.apartment_id, mr.tenant_id, mr.reported_by_employee_id, "
             "mr.description, mr.priority, mr.request_status, mr.date_reported, mr.scheduled_date, "
             "mr.resolved_date, mr.resolved_cost, mr.time_taken_hours, "
+            "CASE "
+            "WHEN rep.id IS NULL THEN NULL "
+            "ELSE CONCAT(rep.first_name, ' ', rep.last_name, ' (#', rep.id, ')') "
+            "END AS reporter_label, "
             "CONCAT(ap.apartment_number, ' - ', b.building_name, ' (#', ap.id, ')') AS apartment_label "
             "FROM maintenance_request mr "
+            "LEFT JOIN employee rep ON rep.id = mr.reported_by_employee_id "
             "JOIN apartment ap ON ap.id = mr.apartment_id "
             "JOIN building b ON b.id = ap.building_id "
             "WHERE 1=1 "
@@ -164,6 +215,9 @@ class MaintenanceRepository:
         if apartment_id is not None:
             query += "AND mr.apartment_id = :apartment_id "
             params["apartment_id"] = apartment_id
+        if office_id is not None:
+            query += "AND b.office_id = :office_id "
+            params["office_id"] = office_id
         query += "ORDER BY mr.id DESC"
 
         rows = self._session.execute(text(query), params).all()
@@ -184,6 +238,7 @@ class MaintenanceRepository:
                 resolved_date=row.resolved_date,
                 resolved_cost=float(row.resolved_cost) if row.resolved_cost is not None else None,
                 time_taken_hours=float(row.time_taken_hours) if row.time_taken_hours is not None else None,
+                reporter_label=str(row.reporter_label).strip() if row.reporter_label is not None else None,
             )
             for row in rows
         ]
@@ -252,14 +307,25 @@ class MaintenanceRepository:
         )
         return int(self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
 
-    def get_work_order_by_id(self, work_order_id: int) -> WorkOrderRecord | None:
-        row = self._session.execute(
-            text(
-                "SELECT id, maintenance_request_id, assigned_to_employee_id, scheduled_start, scheduled_end, status "
-                "FROM work_order WHERE id = :id"
-            ),
-            {"id": work_order_id},
-        ).first()
+    def get_work_order_by_id(
+        self,
+        work_order_id: int,
+        office_id: int | None = None,
+    ) -> WorkOrderRecord | None:
+        query = (
+            "SELECT wo.id, wo.maintenance_request_id, wo.assigned_to_employee_id, "
+            "wo.scheduled_start, wo.scheduled_end, wo.status "
+            "FROM work_order wo "
+            "JOIN maintenance_request mr ON mr.id = wo.maintenance_request_id "
+            "JOIN apartment ap ON ap.id = mr.apartment_id "
+            "JOIN building b ON b.id = ap.building_id "
+            "WHERE wo.id = :id "
+        )
+        params: dict[str, object] = {"id": work_order_id}
+        if office_id is not None:
+            query += "AND b.office_id = :office_id "
+            params["office_id"] = office_id
+        row = self._session.execute(text(query), params).first()
         if row is None:
             return None
         return WorkOrderRecord(
@@ -271,14 +337,26 @@ class MaintenanceRepository:
             status=str(row.status),
         )
 
-    def list_work_orders_for_request(self, request_id: int) -> list[WorkOrderRecord]:
-        rows = self._session.execute(
-            text(
-                "SELECT id, maintenance_request_id, assigned_to_employee_id, scheduled_start, scheduled_end, status "
-                "FROM work_order WHERE maintenance_request_id = :request_id ORDER BY id DESC"
-            ),
-            {"request_id": request_id},
-        ).all()
+    def list_work_orders_for_request(
+        self,
+        request_id: int,
+        office_id: int | None = None,
+    ) -> list[WorkOrderRecord]:
+        query = (
+            "SELECT wo.id, wo.maintenance_request_id, wo.assigned_to_employee_id, "
+            "wo.scheduled_start, wo.scheduled_end, wo.status "
+            "FROM work_order wo "
+            "JOIN maintenance_request mr ON mr.id = wo.maintenance_request_id "
+            "JOIN apartment ap ON ap.id = mr.apartment_id "
+            "JOIN building b ON b.id = ap.building_id "
+            "WHERE wo.maintenance_request_id = :request_id "
+        )
+        params: dict[str, object] = {"request_id": request_id}
+        if office_id is not None:
+            query += "AND b.office_id = :office_id "
+            params["office_id"] = office_id
+        query += "ORDER BY wo.id DESC"
+        rows = self._session.execute(text(query), params).all()
         return [
             WorkOrderRecord(
                 id=int(row.id),
@@ -346,18 +424,33 @@ class MaintenanceRepository:
         ).first()
         return row is not None
 
-    def list_apartment_options(self) -> list[OptionRecord]:
-        rows = self._session.execute(
-            text(
-                "SELECT ap.id, CONCAT(ap.apartment_number, ' - ', b.building_name, ' (#', ap.id, ')') AS label "
-                "FROM apartment ap "
-                "JOIN building b ON b.id = ap.building_id "
-                "ORDER BY b.building_name, ap.apartment_number"
-            )
-        ).all()
+    def list_apartment_options(self, office_id: int | None = None) -> list[OptionRecord]:
+        query = (
+            "SELECT ap.id, CONCAT(ap.apartment_number, ' - ', b.building_name, ' (#', ap.id, ')') AS label "
+            "FROM apartment ap "
+            "JOIN building b ON b.id = ap.building_id "
+            "WHERE 1=1 "
+        )
+        params: dict[str, object] = {}
+        if office_id is not None:
+            query += "AND b.office_id = :office_id "
+            params["office_id"] = office_id
+        query += "ORDER BY b.building_name, ap.apartment_number"
+        rows = self._session.execute(text(query), params).all()
         return [OptionRecord(id=int(row.id), label=str(row.label)) for row in rows]
 
-    def list_tenant_options(self) -> list[OptionRecord]:
+    def list_tenant_options(self, office_id: int | None = None) -> list[OptionRecord]:
+        office_filter = ""
+        params: dict[str, object] = {}
+        if office_id is not None:
+            office_filter = (
+                "WHERE EXISTS ("
+                "SELECT 1 FROM lease_agreement l "
+                "JOIN apartment ap ON ap.id = l.apartment_id "
+                "JOIN building b ON b.id = ap.building_id "
+                "WHERE l.tenant_id = t.id AND b.office_id = :office_id)"
+            )
+            params["office_id"] = office_id
         if self._table_exists("tenant_profile"):
             rows = self._session.execute(
                 text(
@@ -365,8 +458,10 @@ class MaintenanceRepository:
                     "CONCAT(COALESCE(tp.first_name, 'Tenant'), ' ', COALESCE(tp.last_name, ''), ' (#', t.id, ')') AS label "
                     "FROM tenant t "
                     "LEFT JOIN tenant_profile tp ON tp.tenant_id = t.id "
+                    f"{office_filter} "
                     "ORDER BY t.id"
-                )
+                ),
+                params,
             ).all()
         elif self._table_exists("tenant_info"):
             rows = self._session.execute(
@@ -375,20 +470,29 @@ class MaintenanceRepository:
                     "CONCAT(COALESCE(ti.first_name, 'Tenant'), ' ', COALESCE(ti.last_name, ''), ' (#', t.id, ')') AS label "
                     "FROM tenant t "
                     "LEFT JOIN tenant_info ti ON ti.tenant_id = t.id "
+                    f"{office_filter} "
                     "ORDER BY t.id"
-                )
+                ),
+                params,
             ).all()
         else:
             rows = self._session.execute(
                 text(
                     "SELECT t.id, CONCAT('Tenant (#', t.id, ')') AS label "
                     "FROM tenant t "
+                    f"{office_filter} "
                     "ORDER BY t.id"
-                )
+                ),
+                params,
             ).all()
         return [OptionRecord(id=int(row.id), label=str(row.label).strip()) for row in rows]
 
-    def list_maintenance_staff_options(self) -> list[OptionRecord]:
+    def list_maintenance_staff_options(self, office_id: int | None = None) -> list[OptionRecord]:
+        office_where = ""
+        params: dict[str, object] = {}
+        if office_id is not None:
+            office_where = "AND e.office_id = :office_id "
+            params["office_id"] = office_id
         if self._table_exists("employee_role_assignment") and self._table_exists("role"):
             rows = self._session.execute(
                 text(
@@ -397,15 +501,20 @@ class MaintenanceRepository:
                     "JOIN employee_role_assignment era ON era.employee_id = e.id "
                     "JOIN role r ON r.id = era.role_id "
                     "WHERE r.code IN ('MAINTENANCE', 'MAINTENANCE_STAFF') "
+                    f"{office_where}"
                     "ORDER BY label"
-                )
+                ),
+                params,
             ).all()
         else:
             rows = self._session.execute(
                 text(
                     "SELECT e.id, CONCAT(e.first_name, ' ', e.last_name, ' (#', e.id, ')') AS label "
                     "FROM employee e "
+                    "WHERE 1=1 "
+                    f"{office_where}"
                     "ORDER BY e.first_name, e.last_name"
-                )
+                ),
+                params,
             ).all()
         return [OptionRecord(id=int(row.id), label=str(row.label)) for row in rows]

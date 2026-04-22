@@ -15,8 +15,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from src.controllers.login_controller import LoginController
 from src.core.session_state import SessionUser
+from src.core.exceptions import NotFoundError, ValidationError
 from src.services.auth_service import AuthService
+from src.views.user_settings_view import ChangePasswordDialog
+from src.views.user_settings_view import UserSettingsView
 
 
 class MainWindow(QMainWindow):
@@ -79,6 +83,7 @@ class MainWindow(QMainWindow):
             
         if self._sidebar_menu.count() > 0:
             self._sidebar_menu.setCurrentRow(0)
+            self._show_screen(self._sidebar_menu.item(0).text())
             
     def _on_screen_clicked(self, item: QListWidgetItem) -> None:
         screen = item.text()
@@ -100,6 +105,21 @@ class MainWindow(QMainWindow):
         self._content_stack.setCurrentWidget(self._screen_widgets[screen])
 
     def _create_screen_widget(self, screen: str) -> QWidget:
+        if screen == "User Settings":
+            profile = self._auth_service.get_user_settings_profile(self._user.id)
+            if profile is None:
+                placeholder = QLabel("Unable to load User Settings")
+                placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)
+                return placeholder
+            user_settings_view = UserSettingsView(profile=profile)
+            user_settings_view.refresh_requested.connect(self._refresh_user_settings_view)
+            user_settings_view.change_password_requested.connect(self._on_change_password_requested)
+            return user_settings_view
+        if screen == "User Management":
+            from src.controllers.user_management_controller import UserManagementController
+            ctrl = UserManagementController(user=self._user)
+            self._controllers["User Management"] = ctrl
+            return ctrl.get_view()
         if screen == "Apartments":
             from src.controllers.apartment_controller import ApartmentController
             ctrl = ApartmentController(user=self._user)
@@ -120,5 +140,71 @@ class MainWindow(QMainWindow):
         return placeholder
     
     def _on_logout(self) -> None:
+        confirm = QMessageBox.question(
+            self,
+            "Logout",
+            "Are you sure you want to logout?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+
         self._auth_service.logout()
-        self.close()
+        self.hide()
+
+        login_controller = LoginController(auth_service=self._auth_service)
+        authenticated_user = login_controller.run_login(app_name=self.windowTitle())
+        if authenticated_user is None:
+            self.close()
+            return
+
+        self._switch_user(authenticated_user)
+        self.show()
+        self.raise_()
+        self.activateWindow()
+
+    def _switch_user(self, user: SessionUser) -> None:
+        self._user = user
+        self._current_screen = "Dashboard"
+
+        self._screen_widgets.clear()
+        self._controllers.clear()
+        while self._content_stack.count() > 0:
+            widget = self._content_stack.widget(0)
+            self._content_stack.removeWidget(widget)
+            widget.deleteLater()
+
+        if self.statusBar() is not None:
+            self.statusBar().showMessage(f"Logged in as {self._user.username} ({self._user.role})")
+
+        self._populate_navigation()
+
+    def _refresh_user_settings_view(self) -> None:
+        if "User Settings" not in self._screen_widgets:
+            return
+        widget = self._screen_widgets["User Settings"]
+        if not isinstance(widget, UserSettingsView):
+            return
+        profile = self._auth_service.get_user_settings_profile(self._user.id)
+        if profile is None:
+            QMessageBox.warning(self, "User Settings", "Unable to load user settings.")
+            return
+        widget.set_profile(profile)
+
+    def _on_change_password_requested(self) -> None:
+        dialog = ChangePasswordDialog(self)
+        if dialog.exec() != ChangePasswordDialog.DialogCode.Accepted:
+            return
+
+        current_password, new_password = dialog.get_data()
+        try:
+            self._auth_service.change_password(
+                account_id=self._user.id,
+                current_password=current_password,
+                new_password=new_password,
+            )
+            QMessageBox.information(self, "Password Updated", "Your password has been changed successfully.")
+        except (ValidationError, NotFoundError) as exc:
+            QMessageBox.warning(self, "Cannot Change Password", str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self, "Error", str(exc))

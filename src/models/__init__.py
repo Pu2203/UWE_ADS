@@ -15,6 +15,8 @@ from src.models.issue import Issue
 from src.models.late_payment_event import LatePaymentEvent
 from src.models.lease_agreement import LeaseAgreement
 from src.models.lease_attachment import LeaseAttachment
+from src.models.lease_change_request import LeaseChangeRequest
+from src.models.lease_tenant import LeaseTenant
 from src.models.notification import Notification
 from src.models.notification_invoice import NotificationInvoice
 from src.models.notification_issue import NotificationIssue
@@ -55,6 +57,8 @@ __all__ = [
     "Lease",
     "LeaseAgreement",
     "LeaseAttachment",
+    "LeaseChangeRequest",
+    "LeaseTenant",
     "Notification",
     "NotificationInvoice",
     "NotificationIssue",

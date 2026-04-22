@@ -6,7 +6,6 @@ from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
 from src.core.exceptions import NotFoundError, OperationNotAllowedError, ValidationError
 from src.core.session_state import SessionUser
-from src.services.maintenance_service import MaintenanceRequestData
 from src.services.maintenance_service import MaintenanceService
 from src.services.maintenance_service import ResolveMaintenanceData
 from src.views.maintenance.maintenance_form_view import MaintenanceFormView
@@ -85,13 +84,23 @@ class MaintenanceController:
         try:
             self._service.create_request(data)
             self._refresh()
+            QMessageBox.information(self._view, "Request Created", "Maintenance request created successfully.")
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Create Request", str(exc))
         except Exception as exc:
             QMessageBox.critical(self._view, "Error", str(exc))
 
     def _on_schedule(self, request_id: int) -> None:
-        staff_options = [(item.id, item.label) for item in self._service.list_staff_options()]
+        try:
+            staff_options = [(item.id, item.label) for item in self._service.list_staff_options()]
+        except Exception as exc:
+            QMessageBox.warning(
+                self._view,
+                "Cannot Load Staff",
+                f"Failed to load maintenance staff.\n{exc}",
+            )
+            return
+
         if not staff_options:
             QMessageBox.warning(
                 self._view,
@@ -108,6 +117,7 @@ class MaintenanceController:
         try:
             self._service.schedule_request(data)
             self._refresh()
+            QMessageBox.information(self._view, "Request Scheduled", "Maintenance request scheduled successfully.")
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Schedule Request", str(exc))
         except Exception as exc:
@@ -117,6 +127,7 @@ class MaintenanceController:
         try:
             self._service.start_work_order(work_order_id)
             self._refresh()
+            QMessageBox.information(self._view, "Work Started", "Work order started successfully.")
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Start Work", str(exc))
         except Exception as exc:
@@ -126,6 +137,7 @@ class MaintenanceController:
         try:
             self._service.complete_work_order(work_order_id)
             self._refresh()
+            QMessageBox.information(self._view, "Work Completed", "Work order marked as done.")
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Complete Work", str(exc))
         except Exception as exc:
@@ -149,8 +161,13 @@ class MaintenanceController:
             "Notes (optional):",
         )
         try:
-            self._service.add_work_log_for_minutes(work_order_id=work_order_id, minutes=minutes, notes=notes)
+            self._service.add_work_log_for_minutes(
+                work_order_id=work_order_id,
+                minutes=minutes,
+                notes=notes,
+            )
             self._refresh()
+            QMessageBox.information(self._view, "Work Log Added", "Work log added successfully.")
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Add Work Log", str(exc))
         except Exception as exc:
@@ -190,6 +207,7 @@ class MaintenanceController:
                 )
             )
             self._refresh()
+            QMessageBox.information(self._view, "Request Resolved", "Maintenance request resolved successfully.")
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Resolve Request", str(exc))
         except Exception as exc:
@@ -199,6 +217,7 @@ class MaintenanceController:
         try:
             self._service.close_request(request_id)
             self._refresh()
+            QMessageBox.information(self._view, "Request Closed", "Maintenance request closed successfully.")
         except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
             QMessageBox.warning(self._view, "Cannot Close Request", str(exc))
         except Exception as exc:

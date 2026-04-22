@@ -1,17 +1,23 @@
 from __future__ import annotations
 
-from sqlalchemy import Boolean, ForeignKey, String
-from sqlalchemy.orm import Mapped, mapped_column
-
-from src.models.base import Base
 
 
-class Office(Base):
-    __tablename__ = "office"
+class Office:
+    def __init__(
+        self,
+        office_id: int,
+        office_name: str,
+        phone: str | None,
+        email: str | None,
+        office_address: str,
+        is_active: bool = True,
+    ) -> None:
+        self._office_id = office_id
+        self._office_name = office_name
+        self._phone = phone
+        self._email = email
+        self._office_address = office_address
+        self._is_active = is_active
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    address_id: Mapped[int] = mapped_column(ForeignKey("address.id"), nullable=False)
-    name: Mapped[str] = mapped_column(String(150), nullable=False)
-    phone: Mapped[str | None] = mapped_column(String(30), nullable=True)
-    email: Mapped[str | None] = mapped_column(String(150), nullable=True)
-    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    def get_office_details(self) -> str:
+        return f"{self._office_name} ({self._office_address})"

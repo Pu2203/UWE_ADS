@@ -15,9 +15,16 @@ class ApartmentRecord:
     floor: int | None
     bedrooms: int
     bathrooms: int
+    furnishing_type: str | None
+    parking_type: str | None
+    council_tax_band: str | None
     square_feet: float | None
+    max_tenants: int
+    active_tenants: int
+    is_student_only: bool
     monthly_rent: float
     occupancy_status: str
+    description: str | None
     building_name: str
     line1: str
     city: str
@@ -34,6 +41,18 @@ class ApartmentRepository:
         ).all()
         return [(int(r.id), str(r.code)) for r in rows]
 
+    def create_apartment_type(self, code: str, description: str | None = None) -> int:
+        self._session.execute(
+            text(
+                "INSERT INTO apartment_type (code, description) VALUES (:code, :description)"
+            ),
+            {
+                "code": code,
+                "description": description or code.replace("_", " ").title(),
+            },
+        )
+        return int(self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
+
     def get_apartment_type_id(self, code: str) -> int | None:
         row = self._session.execute(
             text("SELECT id FROM apartment_type WHERE code = :code"),
@@ -43,24 +62,39 @@ class ApartmentRepository:
             return None
         return int(row.id)
 
-    # Backward-compatible method names for existing callers.
-    def list_unit_types(self) -> list[tuple[int, str]]:
-        return self.list_apartment_types()
-
-    def get_unit_type_id(self, code: str) -> int | None:
-        return self.get_apartment_type_id(code)
-
     def list_cities(self) -> list[tuple[int, str]]:
         rows = self._session.execute(
             text(
                 "SELECT MIN(a.id) AS id, a.city "
                 "FROM address a "
-                "JOIN building b ON b.address_id = a.id "
                 "GROUP BY a.city "
                 "ORDER BY a.city"
             )
         ).all()
         return [(int(r.id), str(r.city)) for r in rows]
+
+    def city_exists(self, city: str) -> bool:
+        row = self._session.execute(
+            text("SELECT 1 FROM address WHERE LOWER(city) = LOWER(:city) LIMIT 1"),
+            {"city": city},
+        ).first()
+        return row is not None
+
+    def create_city(self, city: str) -> int:
+        # Insert a seed address so city appears in global city options.
+        self._session.execute(
+            text(
+                "INSERT INTO address (line1, line2, city, postcode, country) "
+                "VALUES (:line1, NULL, :city, :postcode, :country)"
+            ),
+            {
+                "line1": f"{city} Central",
+                "city": city,
+                "postcode": "N/A",
+                "country": "United Kingdom",
+            },
+        )
+        return int(self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
 
     def get_city_name_by_address_id(self, address_id: int) -> str | None:
         row = self._session.execute(
@@ -76,6 +110,52 @@ class ApartmentRepository:
         if row is None:
             return None
         return int(row.id)
+
+    def get_office_id_by_city(self, city: str) -> int | None:
+        row = self._session.execute(
+            text(
+                "SELECT o.id "
+                "FROM office o "
+                "JOIN address a ON a.id = o.address_id "
+                "WHERE LOWER(a.city) = LOWER(:city) "
+                "ORDER BY o.id "
+                "LIMIT 1"
+            ),
+            {"city": city},
+        ).first()
+        if row is None:
+            return None
+        return int(row.id)
+
+    def get_office_address_and_city(self, office_id: int) -> tuple[int, str] | None:
+        row = self._session.execute(
+            text(
+                "SELECT a.id AS address_id, a.city "
+                "FROM office o "
+                "JOIN address a ON a.id = o.address_id "
+                "WHERE o.id = :office_id "
+                "LIMIT 1"
+            ),
+            {"office_id": office_id},
+        ).first()
+        if row is None:
+            return None
+        return int(row.address_id), str(row.city)
+
+    def get_office_id_for_apartment(self, apartment_id: int) -> int | None:
+        row = self._session.execute(
+            text(
+                "SELECT b.office_id "
+                "FROM apartment ap "
+                "JOIN building b ON b.id = ap.building_id "
+                "WHERE ap.id = :apartment_id "
+                "LIMIT 1"
+            ),
+            {"apartment_id": apartment_id},
+        ).first()
+        if row is None:
+            return None
+        return int(row.office_id)
 
     def get_or_create_address(self, line1: str, city: str) -> int:
         existing = self._session.execute(
@@ -113,27 +193,89 @@ class ApartmentRepository:
         )
         return int(self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
 
+    def generate_apartment_number(self, building_id: int) -> str:
+        row = self._session.execute(
+            text("SELECT COUNT(*) AS total FROM apartment WHERE building_id = :building_id"),
+            {"building_id": building_id},
+        ).first()
+        next_index = int(row.total or 0) + 1 if row is not None else 1
+        while True:
+            candidate = f"AUTO-{next_index:03d}"
+            exists = self._session.execute(
+                text(
+                    "SELECT 1 FROM apartment "
+                    "WHERE building_id = :building_id AND apartment_number = :apartment_number "
+                    "LIMIT 1"
+                ),
+                {"building_id": building_id, "apartment_number": candidate},
+            ).first()
+            if exists is None:
+                return candidate
+            next_index += 1
+
+    def apartment_number_exists_in_building(
+        self,
+        building_id: int,
+        apartment_number: str,
+        exclude_apartment_id: int | None = None,
+    ) -> bool:
+        query = (
+            "SELECT 1 FROM apartment "
+            "WHERE building_id = :building_id AND apartment_number = :apartment_number "
+        )
+        params: dict[str, object] = {
+            "building_id": building_id,
+            "apartment_number": apartment_number,
+        }
+        if exclude_apartment_id is not None:
+            query += "AND id <> :exclude_apartment_id "
+            params["exclude_apartment_id"] = exclude_apartment_id
+        query += "LIMIT 1"
+        row = self._session.execute(text(query), params).first()
+        return row is not None
+
     def filter(
         self,
         city: str | None = None,
         apartment_type_code: str | None = None,
         status: str | None = None,
         search: str | None = None,
+        office_id: int | None = None,
     ) -> list[ApartmentRecord]:
         query = (
             "SELECT ap.id, ap.building_id, ap.apartment_type_id, ap.apartment_number, ap.floor, "
-            "ap.bedrooms, ap.bathrooms, ap.square_feet, ap.monthly_rent, ap.occupancy_status, "
+            "ap.bedrooms, ap.bathrooms, ap.furnishing_type, ap.parking_type, ap.council_tax_band, "
+            "ap.square_feet, ap.max_tenants, "
+            "COALESCE(lt.tenant_count, 0) + COALESCE(ll.legacy_count, 0) AS active_tenants, "
+            "ap.is_student_only, ap.monthly_rent, ap.occupancy_status, ap.description, "
             "b.building_name, a.line1, a.city, at.code AS apartment_type_code "
             "FROM apartment ap "
             "JOIN building b ON b.id = ap.building_id "
             "JOIN address a ON a.id = b.address_id "
             "JOIN apartment_type at ON at.id = ap.apartment_type_id "
+            "LEFT JOIN ("
+            "SELECT la.apartment_id, COUNT(ltx.id) AS tenant_count "
+            "FROM lease_agreement la "
+            "JOIN lease_tenant ltx ON ltx.lease_id = la.id "
+            "WHERE la.lease_status IN ('ACTIVE', 'PENDING') "
+            "GROUP BY la.apartment_id"
+            ") lt ON lt.apartment_id = ap.id "
+            "LEFT JOIN ("
+            "SELECT la.apartment_id, COUNT(*) AS legacy_count "
+            "FROM lease_agreement la "
+            "WHERE la.lease_status IN ('ACTIVE', 'PENDING') "
+            "AND NOT EXISTS (SELECT 1 FROM lease_tenant ltx2 WHERE ltx2.lease_id = la.id) "
+            "GROUP BY la.apartment_id"
+            ") ll ON ll.apartment_id = ap.id "
             "WHERE 1=1 "
         )
         params: dict[str, object] = {}
         if city:
             query += "AND a.city = :city "
             params["city"] = city
+        if office_id is not None:
+            query += "AND b.office_id = :office_id "
+            params["office_id"] = office_id
         if apartment_type_code:
             query += "AND at.code = :apartment_type_code "
             params["apartment_type_code"] = apartment_type_code
@@ -155,9 +297,16 @@ class ApartmentRepository:
                 floor=int(r.floor) if r.floor is not None else None,
                 bedrooms=int(r.bedrooms),
                 bathrooms=int(r.bathrooms),
+                furnishing_type=str(r.furnishing_type) if r.furnishing_type is not None else None,
+                parking_type=str(r.parking_type) if r.parking_type is not None else None,
+                council_tax_band=str(r.council_tax_band) if r.council_tax_band is not None else None,
                 square_feet=float(r.square_feet) if r.square_feet is not None else None,
+                max_tenants=int(r.max_tenants),
+                active_tenants=int(r.active_tenants or 0),
+                is_student_only=bool(r.is_student_only),
                 monthly_rent=float(r.monthly_rent),
                 occupancy_status=str(r.occupancy_status),
+                description=str(r.description) if r.description is not None else None,
                 building_name=str(r.building_name),
                 line1=str(r.line1),
                 city=str(r.city),
@@ -170,12 +319,29 @@ class ApartmentRepository:
         rows = self._session.execute(
             text(
                 "SELECT ap.id, ap.building_id, ap.apartment_type_id, ap.apartment_number, ap.floor, "
-                "ap.bedrooms, ap.bathrooms, ap.square_feet, ap.monthly_rent, ap.occupancy_status, "
+                "ap.bedrooms, ap.bathrooms, ap.furnishing_type, ap.parking_type, ap.council_tax_band, "
+                "ap.square_feet, ap.max_tenants, "
+                "COALESCE(lt.tenant_count, 0) + COALESCE(ll.legacy_count, 0) AS active_tenants, "
+                "ap.is_student_only, ap.monthly_rent, ap.occupancy_status, ap.description, "
                 "b.building_name, a.line1, a.city, at.code AS apartment_type_code "
                 "FROM apartment ap "
                 "JOIN building b ON b.id = ap.building_id "
                 "JOIN address a ON a.id = b.address_id "
                 "JOIN apartment_type at ON at.id = ap.apartment_type_id "
+                "LEFT JOIN ("
+                "SELECT la.apartment_id, COUNT(ltx.id) AS tenant_count "
+                "FROM lease_agreement la "
+                "JOIN lease_tenant ltx ON ltx.lease_id = la.id "
+                "WHERE la.lease_status IN ('ACTIVE', 'PENDING') "
+                "GROUP BY la.apartment_id"
+                ") lt ON lt.apartment_id = ap.id "
+                "LEFT JOIN ("
+                "SELECT la.apartment_id, COUNT(*) AS legacy_count "
+                "FROM lease_agreement la "
+                "WHERE la.lease_status IN ('ACTIVE', 'PENDING') "
+                "AND NOT EXISTS (SELECT 1 FROM lease_tenant ltx2 WHERE ltx2.lease_id = la.id) "
+                "GROUP BY la.apartment_id"
+                ") ll ON ll.apartment_id = ap.id "
                 "WHERE ap.id = :id"
             ),
             {"id": apartment_id},
@@ -191,9 +357,16 @@ class ApartmentRepository:
             floor=int(r.floor) if r.floor is not None else None,
             bedrooms=int(r.bedrooms),
             bathrooms=int(r.bathrooms),
+            furnishing_type=str(r.furnishing_type) if r.furnishing_type is not None else None,
+            parking_type=str(r.parking_type) if r.parking_type is not None else None,
+            council_tax_band=str(r.council_tax_band) if r.council_tax_band is not None else None,
             square_feet=float(r.square_feet) if r.square_feet is not None else None,
+            max_tenants=int(r.max_tenants),
+            active_tenants=int(r.active_tenants or 0),
+            is_student_only=bool(r.is_student_only),
             monthly_rent=float(r.monthly_rent),
             occupancy_status=str(r.occupancy_status),
+            description=str(r.description) if r.description is not None else None,
             building_name=str(r.building_name),
             line1=str(r.line1),
             city=str(r.city),
@@ -208,15 +381,21 @@ class ApartmentRepository:
         floor: int | None,
         bedrooms: int,
         bathrooms: int,
+        furnishing_type: str | None,
+        parking_type: str | None,
+        council_tax_band: str | None,
         square_feet: float,
+        max_tenants: int,
+        is_student_only: bool,
         monthly_rent: float,
         occupancy_status: str,
+        description: str | None,
     ) -> int:
         self._session.execute(
             text(
                 "INSERT INTO apartment "
-                "(building_id, apartment_type_id, apartment_number, floor, bedrooms, bathrooms, square_feet, monthly_rent, occupancy_status) "
-                "VALUES (:building_id, :apartment_type_id, :apartment_number, :floor, :bedrooms, :bathrooms, :square_feet, :monthly_rent, :occupancy_status)"
+                "(building_id, apartment_type_id, apartment_number, floor, bedrooms, bathrooms, furnishing_type, parking_type, council_tax_band, square_feet, max_tenants, is_student_only, monthly_rent, occupancy_status, description) "
+                "VALUES (:building_id, :apartment_type_id, :apartment_number, :floor, :bedrooms, :bathrooms, :furnishing_type, :parking_type, :council_tax_band, :square_feet, :max_tenants, :is_student_only, :monthly_rent, :occupancy_status, :description)"
             ),
             {
                 "building_id": building_id,
@@ -225,9 +404,15 @@ class ApartmentRepository:
                 "floor": floor,
                 "bedrooms": bedrooms,
                 "bathrooms": bathrooms,
+                "furnishing_type": furnishing_type,
+                "parking_type": parking_type,
+                "council_tax_band": council_tax_band,
                 "square_feet": square_feet,
+                "max_tenants": max_tenants,
+                "is_student_only": is_student_only,
                 "monthly_rent": monthly_rent,
                 "occupancy_status": occupancy_status,
+                "description": description,
             },
         )
         new_id = self._session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one()
@@ -236,32 +421,47 @@ class ApartmentRepository:
     def update(
         self,
         apartment_id: int,
+        building_id: int,
         apartment_type_id: int,
         apartment_number: str,
         floor: int | None,
         bedrooms: int,
         bathrooms: int,
+        furnishing_type: str | None,
+        parking_type: str | None,
+        council_tax_band: str | None,
         square_feet: float,
+        max_tenants: int,
+        is_student_only: bool,
         monthly_rent: float,
         occupancy_status: str,
+        description: str | None,
     ) -> None:
         self._session.execute(
             text(
                 "UPDATE apartment "
-                "SET apartment_type_id = :apartment_type_id, apartment_number = :apartment_number, floor = :floor, "
-                "bedrooms = :bedrooms, bathrooms = :bathrooms, square_feet = :square_feet, monthly_rent = :monthly_rent, occupancy_status = :occupancy_status "
+                "SET building_id = :building_id, apartment_type_id = :apartment_type_id, apartment_number = :apartment_number, floor = :floor, "
+                "bedrooms = :bedrooms, bathrooms = :bathrooms, furnishing_type = :furnishing_type, parking_type = :parking_type, council_tax_band = :council_tax_band, "
+                "square_feet = :square_feet, max_tenants = :max_tenants, is_student_only = :is_student_only, monthly_rent = :monthly_rent, occupancy_status = :occupancy_status, description = :description "
                 "WHERE id = :id"
             ),
             {
                 "id": apartment_id,
+                "building_id": building_id,
                 "apartment_type_id": apartment_type_id,
                 "apartment_number": apartment_number,
                 "floor": floor,
                 "bedrooms": bedrooms,
                 "bathrooms": bathrooms,
+                "furnishing_type": furnishing_type,
+                "parking_type": parking_type,
+                "council_tax_band": council_tax_band,
                 "square_feet": square_feet,
+                "max_tenants": max_tenants,
+                "is_student_only": is_student_only,
                 "monthly_rent": monthly_rent,
                 "occupancy_status": occupancy_status,
+                "description": description,
             },
         )
 

@@ -62,9 +62,18 @@ class MaintenanceScheduleView(QDialog):
         if self._staff_combo.count() == 0:
             QMessageBox.warning(self, "Validation", "No maintenance staff available.")
             return
-        if self._end_edit.dateTime() <= self._start_edit.dateTime():
+
+        start_dt = self._start_edit.dateTime().toPython()
+        end_dt = self._end_edit.dateTime().toPython()
+
+        if end_dt <= start_dt:
             QMessageBox.warning(self, "Validation", "End time must be after start time.")
             return
+
+        if start_dt < datetime.now():
+            QMessageBox.warning(self, "Validation", "Scheduled start time cannot be in the past.")
+            return
+
         self.accept()
 
     def get_data(self) -> ScheduleMaintenanceData:

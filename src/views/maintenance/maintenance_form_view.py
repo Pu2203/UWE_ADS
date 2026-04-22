@@ -84,9 +84,20 @@ class MaintenanceFormView(QDialog):
         if self._apartment_combo.count() == 0:
             QMessageBox.warning(self, "Validation", "No apartments available.")
             return
-        if not self._description_input.toPlainText().strip():
+
+        description = self._description_input.toPlainText().strip()
+        if not description:
             QMessageBox.warning(self, "Validation", "Description is required.")
             return
+
+        if len(description) < 5:
+            QMessageBox.warning(
+                self,
+                "Validation",
+                "Description should be at least 5 characters long.",
+            )
+            return
+
         self.accept()
 
     def get_data(self) -> MaintenanceRequestData:

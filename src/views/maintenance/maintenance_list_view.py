@@ -5,6 +5,7 @@ from PySide6.QtWidgets import (
     QGridLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QPushButton,
     QTableWidget,
@@ -32,6 +33,8 @@ class MaintenanceListView(QWidget):
         super().__init__(parent)
         self._request_ids: list[int] = []
         self._work_order_ids: list[int] = []
+        self._request_rows: dict[int, MaintenanceRequestRow] = {}
+        self._work_order_rows: dict[int, WorkOrderRow] = {}
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -106,8 +109,10 @@ class MaintenanceListView(QWidget):
             ]
         )
         self._request_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._request_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._request_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._request_table.itemSelectionChanged.connect(self._on_request_selection_changed)
+        self._request_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         request_layout.addWidget(self._request_table)
 
         work_group = QGroupBox("Work Orders")
@@ -117,8 +122,10 @@ class MaintenanceListView(QWidget):
             ["Work Order ID", "Request ID", "Assigned To", "Start", "End", "Status"]
         )
         self._work_order_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        self._work_order_table.setSelectionMode(QTableWidget.SelectionMode.SingleSelection)
         self._work_order_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._work_order_table.itemSelectionChanged.connect(self._on_work_order_selection_changed)
+        self._work_order_table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
         work_layout.addWidget(self._work_order_table)
 
         grid.addWidget(request_group, 0, 0)
@@ -130,9 +137,13 @@ class MaintenanceListView(QWidget):
 
     def load_requests(self, rows: list[MaintenanceRequestRow]) -> None:
         self._request_ids = []
+        self._request_rows = {}
         self._request_table.setRowCount(len(rows))
+
         for row_index, row in enumerate(rows):
             self._request_ids.append(row.id)
+            self._request_rows[row.id] = row
+
             values = [
                 str(row.id),
                 row.apartment_label,
@@ -148,13 +159,20 @@ class MaintenanceListView(QWidget):
                 item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
                 self._request_table.setItem(row_index, col_index, item)
 
+        if rows:
+            self._request_table.selectRow(0)
+
         self._on_request_selection_changed()
 
     def load_work_orders(self, rows: list[WorkOrderRow]) -> None:
         self._work_order_ids = []
+        self._work_order_rows = {}
         self._work_order_table.setRowCount(len(rows))
+
         for row_index, row in enumerate(rows):
             self._work_order_ids.append(row.id)
+            self._work_order_rows[row.id] = row
+
             values = [
                 str(row.id),
                 str(row.maintenance_request_id),
@@ -167,6 +185,9 @@ class MaintenanceListView(QWidget):
                 item = QTableWidgetItem(value)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
                 self._work_order_table.setItem(row_index, col_index, item)
+
+        if rows:
+            self._work_order_table.selectRow(0)
 
         self._on_work_order_selection_changed()
 
@@ -182,19 +203,47 @@ class MaintenanceListView(QWidget):
             return None
         return self._work_order_ids[row]
 
-    def _on_request_selection_changed(self) -> None:
+    def _selected_request_row(self) -> MaintenanceRequestRow | None:
         request_id = self.selected_request_id()
-        selected = request_id is not None
-        self._schedule_btn.setEnabled(selected)
-        self._resolve_btn.setEnabled(selected)
-        self._close_btn.setEnabled(selected)
+        if request_id is None:
+            return None
+        return self._request_rows.get(request_id)
+
+    def _selected_work_order_row(self) -> WorkOrderRow | None:
+        work_order_id = self.selected_work_order_id()
+        if work_order_id is None:
+            return None
+        return self._work_order_rows.get(work_order_id)
+
+    def _on_request_selection_changed(self) -> None:
+        row = self._selected_request_row()
+        request_id = self.selected_request_id()
+
+        if row is None:
+            self._schedule_btn.setEnabled(False)
+            self._resolve_btn.setEnabled(False)
+            self._close_btn.setEnabled(False)
+            self.request_selected.emit(None)
+            return
+
+        status = row.request_status.upper()
+        self._schedule_btn.setEnabled(status in {"NEW", "SCHEDULED", "IN_PROGRESS"})
+        self._resolve_btn.setEnabled(status in {"SCHEDULED", "IN_PROGRESS"})
+        self._close_btn.setEnabled(status == "RESOLVED")
         self.request_selected.emit(request_id)
 
     def _on_work_order_selection_changed(self) -> None:
-        selected = self.selected_work_order_id() is not None
-        self._start_work_btn.setEnabled(selected)
-        self._complete_work_btn.setEnabled(selected)
-        self._add_work_log_btn.setEnabled(selected)
+        row = self._selected_work_order_row()
+        if row is None:
+            self._start_work_btn.setEnabled(False)
+            self._complete_work_btn.setEnabled(False)
+            self._add_work_log_btn.setEnabled(False)
+            return
+
+        status = row.status.upper()
+        self._start_work_btn.setEnabled(status in {"NEW", "ASSIGNED"})
+        self._complete_work_btn.setEnabled(status in {"NEW", "ASSIGNED", "IN_PROGRESS"})
+        self._add_work_log_btn.setEnabled(status in {"IN_PROGRESS", "DONE"})
 
     def _on_schedule_clicked(self) -> None:
         request_id = self.selected_request_id()

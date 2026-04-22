@@ -9,9 +9,11 @@ from datetime import date, datetime
 from src.core.exceptions import NotFoundError, ValidationError
 from src.core.validators import validate_required
 from src.database.session_manager import get_session
+from src.models import complaint
+from src.models import complaint
 from src.models.complaint import Complaint
 from src.repositories.complaint_repository import ComplaintRepository
-
+from sqlalchemy import text
 
 @dataclass
 class ComplaintRow:
@@ -112,9 +114,13 @@ class ComplaintService:
                 raise ValidationError("Cannot update a closed complaint")
 
             complaint.complaint_status = new_status
-
             if handled_by_employee_id is not None:
-                complaint.handled_by_employee_id = handled_by_employee_id
+                emp_row = session.execute(
+                    text("SELECT employee_id FROM employee_account WHERE account_id = :aid"),
+                    {"aid": handled_by_employee_id},
+                ).first()
+                if emp_row is not None:
+                    complaint.handled_by_employee_id = emp_row[0]
 
             if new_status == "CLOSED":
                 complaint.closed_at = datetime.now()

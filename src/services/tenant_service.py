@@ -6,6 +6,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 
+from sqlalchemy import text
+
 from src.core.exceptions import DuplicateError, NotFoundError, ValidationError
 from src.core.security import encode_ni_number, hash_ni_number
 from src.core.validators import (
@@ -86,8 +88,17 @@ class TenantService:
                     f"A tenant with email '{email}' already exists"
                 )
 
+            # ── Resolve account_id → employee_id ──
+            emp_row = session.execute(
+                text("SELECT employee_id FROM employee_account WHERE account_id = :aid"),
+                {"aid": created_by_employee_id},
+            ).first()
+            if emp_row is None:
+                raise ValidationError("No employee linked to this account")
+            employee_id = emp_row[0]
+
             # ── Create tenant record ──
-            tenant = Tenant(created_by_employee_id=created_by_employee_id)
+            tenant = Tenant(created_by_employee_id=employee_id)
             repo.add(tenant)
 
             # ── Create profile record ──
@@ -104,7 +115,9 @@ class TenantService:
             )
             repo.add_profile(profile)
 
-        return tenant.id
+            tenant_id = tenant.id
+
+        return tenant_id
 
     # ── Retrieval ───────────────────────────────────────
 

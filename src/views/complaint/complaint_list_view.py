@@ -33,6 +33,7 @@ _COLUMNS = ["ID", "Tenant ID", "Apartment ID", "Description", "Submitted", "Stat
 class ComplaintListView(QWidget):
     status_change_requested = Signal(int, str)
     filter_changed = Signal(str)
+    add_requested = Signal()
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -73,6 +74,10 @@ class ComplaintListView(QWidget):
         # ── Action bar ──
         action_bar = QHBoxLayout()
         action_bar.setSpacing(8)
+
+        self._add_btn = QPushButton("+ Submit Complaint")
+        self._add_btn.clicked.connect(self.add_requested)
+        action_bar.addWidget(self._add_btn)
 
         self._set_status_combo = QComboBox()
         self._set_status_combo.setMinimumWidth(150)

@@ -9,8 +9,6 @@ from datetime import date, datetime
 from src.core.exceptions import NotFoundError, ValidationError
 from src.core.validators import validate_required
 from src.database.session_manager import get_session
-from src.models import complaint
-from src.models import complaint
 from src.models.complaint import Complaint
 from src.repositories.complaint_repository import ComplaintRepository
 from sqlalchemy import text
@@ -46,6 +44,14 @@ class ComplaintService:
 
         with get_session() as session:
             repo = ComplaintRepository(session)
+            
+            # ── Check tenant exists ──
+            tenant = session.execute(
+                text("SELECT id FROM tenant WHERE id = :tid"),
+                {"tid": tenant_id},
+            ).first()
+            if tenant is None:
+                raise NotFoundError(f"Tenant with ID {tenant_id} does not exist")
             complaint = Complaint(
                 tenant_id=tenant_id,
                 apartment_id=apartment_id,
@@ -54,8 +60,9 @@ class ComplaintService:
                 complaint_status="OPEN",
             )
             repo.add(complaint)
+            complaint_id = complaint.id
 
-        return complaint.id
+        return complaint_id
 
     # ── Retrieval ───────────────────────────────────────
 

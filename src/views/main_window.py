@@ -145,6 +145,11 @@ class MainWindow(QMainWindow):
             ctrl = MaintenanceController(user=self._user)
             self._controllers["Maintenance"] = ctrl
             return ctrl.get_view()
+        if screen == "Complaints":
+            from src.controllers.complaint_controller import ComplaintController
+            ctrl = ComplaintController(user=self._user)
+            self._controllers["Complaints"] = ctrl
+            return ctrl.get_view()
         if screen == "Reports":
             from src.controllers.report_controller import ReportController
             ctrl = ReportController(user=self._user)

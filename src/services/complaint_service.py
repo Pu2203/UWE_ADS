@@ -9,9 +9,9 @@ from datetime import date, datetime
 from src.core.exceptions import NotFoundError, ValidationError
 from src.core.validators import validate_required
 from src.database.session_manager import get_session
-from src.models.complaint import Complaint
+from src.repositories.complaint_repository import ComplaintRecord
 from src.repositories.complaint_repository import ComplaintRepository
-from sqlalchemy import text
+
 
 @dataclass
 class ComplaintRow:
@@ -44,23 +44,17 @@ class ComplaintService:
 
         with get_session() as session:
             repo = ComplaintRepository(session)
-            
-            # ── Check tenant exists ──
-            tenant = session.execute(
-                text("SELECT id FROM tenant WHERE id = :tid"),
-                {"tid": tenant_id},
-            ).first()
-            if tenant is None:
+            if not repo.tenant_exists(tenant_id):
                 raise NotFoundError(f"Tenant with ID {tenant_id} does not exist")
-            complaint = Complaint(
+            if apartment_id is not None and not repo.apartment_exists(apartment_id):
+                raise NotFoundError(f"Apartment with ID {apartment_id} does not exist")
+            complaint_id = repo.create(
                 tenant_id=tenant_id,
                 apartment_id=apartment_id,
                 description=description.strip(),
                 date_submitted=date.today(),
                 complaint_status="OPEN",
             )
-            repo.add(complaint)
-            complaint_id = complaint.id
 
         return complaint_id
 
@@ -120,17 +114,22 @@ class ComplaintService:
             if complaint.complaint_status == "CLOSED":
                 raise ValidationError("Cannot update a closed complaint")
 
-            complaint.complaint_status = new_status
+            employee_id = complaint.handled_by_employee_id
             if handled_by_employee_id is not None:
-                emp_row = session.execute(
-                    text("SELECT employee_id FROM employee_account WHERE account_id = :aid"),
-                    {"aid": handled_by_employee_id},
-                ).first()
-                if emp_row is not None:
-                    complaint.handled_by_employee_id = emp_row[0]
+                mapped_employee_id = repo.get_employee_id_by_account(handled_by_employee_id)
+                if mapped_employee_id is not None:
+                    employee_id = mapped_employee_id
 
+            closed_at = complaint.closed_at
             if new_status == "CLOSED":
-                complaint.closed_at = datetime.now()
+                closed_at = datetime.now()
+
+            repo.update_status(
+                complaint_id=complaint_id,
+                complaint_status=new_status,
+                handled_by_employee_id=employee_id,
+                closed_at=closed_at,
+            )
 
     def close_complaint(
         self,
@@ -143,7 +142,7 @@ class ComplaintService:
     # ── Private helpers ─────────────────────────────────
 
     @staticmethod
-    def _to_row(complaint: Complaint) -> ComplaintRow:
+    def _to_row(complaint: ComplaintRecord) -> ComplaintRow:
         return ComplaintRow(
             id=complaint.id,
             tenant_id=complaint.tenant_id,

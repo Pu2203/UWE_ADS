@@ -285,6 +285,18 @@ def test_create_lease_rejects_when_tenant_has_another_active_lease(monkeypatch):
 		service.create_lease(payload)
 
 
+def test_create_lease_rejects_pending_when_tenant_has_another_active_lease(monkeypatch):
+	service = LeaseService()
+	fake_repo = _FakeRepo()
+	payload = _sample_lease_data()
+	payload.lease_status = "PENDING"
+	fake_repo.active_lease_tenant_ids = {1}
+	_wire(monkeypatch, fake_repo)
+
+	with pytest.raises(OperationNotAllowedError):
+		service.create_lease(payload)
+
+
 def test_activate_lease_rejects_when_other_active_exists(monkeypatch):
 	service = LeaseService()
 	fake_repo = _FakeRepo()

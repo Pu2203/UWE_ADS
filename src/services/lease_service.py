@@ -84,15 +84,16 @@ class LeaseService:
 			if apartment_status in {"MAINTENANCE", "INACTIVE"}:
 				raise OperationNotAllowedError("Apartment is not available for assignment.")
 
+			if repo.tenant_has_active_lease(data.tenant_id):
+				raise OperationNotAllowedError(
+					"A tenant can only have one active lease at a time."
+				)
+
 			if data.lease_status == "ACTIVE":
 				active = repo.get_active_lease_for_apartment(data.apartment_id)
 				if active is not None:
 					raise OperationNotAllowedError(
 						"A flat can only have one active lease agreement at a time."
-					)
-				if repo.tenant_has_active_lease(data.tenant_id):
-					raise OperationNotAllowedError(
-						"A tenant can only have one active lease at a time."
 					)
 
 			apartment_monthly_rent = repo.get_apartment_monthly_rent(data.apartment_id)

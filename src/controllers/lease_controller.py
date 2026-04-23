@@ -169,14 +169,33 @@ class LeaseController:
 			QMessageBox.critical(self._view, "Error", str(exc))
 
 	def _on_create(self) -> None:
-		# Keep this lightweight for now: IDs as labels from SQL lookups.
 		with get_session() as session:
 			tenant_rows = session.execute(
 				text(
-					"SELECT t.id AS id, CONCAT(tp.first_name, ' ', tp.last_name, ' (#', t.id, ')') AS label "
+					"SELECT "
+					"t.id AS id, "
+					"CONCAT("
+					"COALESCE(NULLIF(TRIM(CONCAT(COALESCE(tp.first_name, ''), ' ', COALESCE(tp.last_name, ''))), ''), CONCAT('Tenant #', t.id)), "
+					"' (#', t.id, ')'"
+					") AS label "
 					"FROM tenant t "
 					"LEFT JOIN tenant_profile tp ON tp.tenant_id = t.id "
-					"ORDER BY t.id"
+					"LEFT JOIN ("
+					"SELECT DISTINCT active_tenants.tenant_id "
+					"FROM ("
+					"SELECT la.tenant_id AS tenant_id "
+					"FROM lease_agreement la "
+					"WHERE la.lease_status = 'ACTIVE' "
+					"UNION "
+					"SELECT lt.tenant_id AS tenant_id "
+					"FROM lease_agreement la "
+					"JOIN lease_tenant lt ON lt.lease_id = la.id "
+					"WHERE la.lease_status = 'ACTIVE'"
+					") active_tenants"
+					") assigned ON assigned.tenant_id = t.id "
+					"WHERE t.status = 'ACTIVE' "
+					"AND assigned.tenant_id IS NULL "
+					"ORDER BY COALESCE(tp.first_name, ''), COALESCE(tp.last_name, ''), t.id"
 				)
 			).all()
 			apartment_rows = session.execute(
@@ -214,6 +233,20 @@ class LeaseController:
 			(int(r.id), str(r.label), Decimal(str(r.monthly_rent)))
 			for r in apartment_rows
 		]
+		if not tenants:
+			QMessageBox.information(
+				self._view,
+				"No Eligible Tenant",
+				"No active tenant is currently eligible for creating a new lease.",
+			)
+			return
+		if not apartments:
+			QMessageBox.information(
+				self._view,
+				"No Available Apartment",
+				"No apartment currently has available tenancy slots.",
+			)
+			return
 		dialog = LeaseFormView(tenants=tenants, apartments=apartments, parent=self._view)
 		if dialog.exec() == QDialog.DialogCode.Accepted:
 			data = dialog.get_data()

@@ -128,6 +128,10 @@ class ApartmentListView(QWidget):
         self._add_btn.clicked.connect(self.add_requested)
         action_bar.addWidget(self._add_btn)
 
+        self._refresh_btn = QPushButton("Refresh")
+        self._refresh_btn.clicked.connect(self._emit_filter)
+        action_bar.addWidget(self._refresh_btn)
+
         self._edit_btn = QPushButton("Edit")
         self._edit_btn.setEnabled(False)
         self._edit_btn.clicked.connect(self._on_edit_clicked)
@@ -249,11 +253,9 @@ class ApartmentListView(QWidget):
             self.delete_requested.emit(apt_id)
 
     def _on_row_double_clicked(self) -> None:
-        if not self._allow_edit_delete:
-            return
         apt_id = self._selected_id()
         if apt_id is not None:
-            self.edit_requested.emit(apt_id)
+            self.view_requested.emit(apt_id)
 
     def _emit_filter(self, *_) -> None:
         self.filter_changed.emit(

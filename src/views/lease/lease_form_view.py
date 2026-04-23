@@ -3,10 +3,12 @@ from __future__ import annotations
 from datetime import date
 from decimal import Decimal
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
 	QAbstractSpinBox,
 	QCheckBox,
 	QComboBox,
+	QCompleter,
 	QDateEdit,
 	QDialog,
 	QDialogButtonBox,
@@ -41,6 +43,16 @@ class LeaseFormView(QDialog):
 		self._tenant_combo = QComboBox()
 		for tenant_id, label in self._tenants:
 			self._tenant_combo.addItem(label, tenant_id)
+		self._tenant_combo.setEditable(True)
+		self._tenant_combo.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
+		self._tenant_combo.setMaxVisibleItems(20)
+		tenant_completer = QCompleter(self._tenant_combo.model(), self._tenant_combo)
+		tenant_completer.setCaseSensitivity(Qt.CaseSensitivity.CaseInsensitive)
+		tenant_completer.setFilterMode(Qt.MatchFlag.MatchContains)
+		tenant_completer.setCompletionMode(QCompleter.CompletionMode.PopupCompletion)
+		self._tenant_combo.setCompleter(tenant_completer)
+		if self._tenant_combo.lineEdit() is not None:
+			self._tenant_combo.lineEdit().setPlaceholderText("Search tenant by name or ID")
 		form.addRow("Tenant *", self._tenant_combo)
 
 		self._apartment_combo = QComboBox()
@@ -90,6 +102,9 @@ class LeaseFormView(QDialog):
 	def _on_accept(self) -> None:
 		if self._tenant_combo.count() == 0 or self._apartment_combo.count() == 0:
 			QMessageBox.warning(self, "Validation", "Tenant and apartment are required.")
+			return
+		if self._tenant_combo.currentIndex() < 0 or self._tenant_combo.currentData() is None:
+			QMessageBox.warning(self, "Validation", "Please select a valid tenant from the list.")
 			return
 		apartment_id = self._apartment_combo.currentData()
 		if apartment_id is None or int(apartment_id) not in self._apartment_rent_by_id:

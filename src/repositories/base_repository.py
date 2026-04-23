@@ -5,9 +5,7 @@ from typing import Generic, TypeVar
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.models.base import Base
-
-T = TypeVar("T", bound=Base)
+T = TypeVar("T", bound=object)
 
 # Generic repository for CRUD operations on SQLAlchemy models.
 class BaseRepository(Generic[T]):

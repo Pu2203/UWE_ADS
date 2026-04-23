@@ -20,7 +20,7 @@ Startup Flow (Current)
 	- check_connection(...)
 4. Create Qt application object (QApplication).
 5. If DB is unavailable, show error dialog and exit with status 1.
-6. Initialize and seed database through src/database/init_db.py:
+6. Initialize and seed database through src/database/send_mock_data.py:
 	- init_db()
 	- seed_data()
    - init_db() executes database/schema.sql as the source-of-truth schema.

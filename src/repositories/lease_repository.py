@@ -216,6 +216,12 @@ class LeaseRepository:
 			{"id": lease_id, "status": lease_status},
 		)
 
+	def update_primary_tenant(self, lease_id: int, tenant_id: int) -> None:
+		self._session.execute(
+			text("UPDATE lease_agreement SET tenant_id = :tenant_id WHERE id = :id"),
+			{"id": lease_id, "tenant_id": tenant_id},
+		)
+
 	def get_active_lease_for_apartment(
 		self,
 		apartment_id: int,

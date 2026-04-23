@@ -162,11 +162,51 @@ class LeaseController:
 				tenant_labels=tenant_labels,
 				parent=self._view,
 			)
+			dialog.terminate_tenant_requested.connect(
+				lambda selected_lease_id, tenant_id, current_dialog=dialog: (
+					self._on_terminate_tenant_from_joint_lease(
+						dialog=current_dialog,
+						lease_id=selected_lease_id,
+						tenant_id=tenant_id,
+					)
+				)
+			)
 			dialog.exec()
 		except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
 			QMessageBox.warning(self._view, "Cannot Load Lease Details", str(exc))
 		except Exception as exc:
 			QMessageBox.critical(self._view, "Error", str(exc))
+
+	def _on_terminate_tenant_from_joint_lease(
+		self,
+		dialog: QDialog,
+		lease_id: int,
+		tenant_id: int,
+	) -> None:
+		confirm = QMessageBox.question(
+			dialog,
+			"Terminate Tenant",
+			f"Remove tenant #{tenant_id} from lease #{lease_id} now?",
+			QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+		)
+		if confirm != QMessageBox.StandardButton.Yes:
+			return
+		try:
+			self._service.terminate_tenant_from_joint_lease(
+				lease_id=lease_id,
+				tenant_id=tenant_id,
+			)
+			QMessageBox.information(
+				dialog,
+				"Tenant Terminated",
+				"Tenant has been removed from this joint lease.",
+			)
+			dialog.accept()
+			self._refresh()
+		except (NotFoundError, ValidationError, OperationNotAllowedError) as exc:
+			QMessageBox.warning(dialog, "Cannot Terminate Tenant", str(exc))
+		except Exception as exc:
+			QMessageBox.critical(dialog, "Error", str(exc))
 
 	def _on_create(self) -> None:
 		with get_session() as session:

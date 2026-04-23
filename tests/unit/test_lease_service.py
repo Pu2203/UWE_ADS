@@ -42,6 +42,7 @@ class _FakeRepo:
 		self.created_change_requests = []
 		self.updated_status_calls = []
 		self.updated_apartment_status_calls = []
+		self.primary_tenant_updates = []
 		self.available_from_updates = []
 		self.list_result = []
 		self.lease_tenants: list[LeaseTenantRecord] = []
@@ -202,6 +203,22 @@ class _FakeRepo:
 
 	def update_status(self, lease_id: int, status: str):
 		self.updated_status_calls.append((lease_id, status))
+
+	def update_primary_tenant(self, lease_id: int, tenant_id: int):
+		self.primary_tenant_updates.append((lease_id, tenant_id))
+		if self.get_by_id_result is not None and int(self.get_by_id_result.id) == int(lease_id):
+			self.get_by_id_result = LeaseRecord(
+				id=self.get_by_id_result.id,
+				tenant_id=int(tenant_id),
+				apartment_id=self.get_by_id_result.apartment_id,
+				start_date=self.get_by_id_result.start_date,
+				end_date=self.get_by_id_result.end_date,
+				available_from=self.get_by_id_result.available_from,
+				monthly_rent=self.get_by_id_result.monthly_rent,
+				deposit_amount=self.get_by_id_result.deposit_amount,
+				bills_included=self.get_by_id_result.bills_included,
+				lease_status=self.get_by_id_result.lease_status,
+			)
 
 	def set_available_from(self, lease_id: int, available_from: date | None):
 		self.available_from_updates.append((lease_id, available_from))
@@ -490,6 +507,68 @@ def test_submit_tenant_withdrawal_creates_replacement_required_request(monkeypat
 
 	assert request_id == 1
 	assert fake_repo.created_change_requests[0].request_type == LeaseService.TENANT_WITHDRAWAL_REPLACEMENT_REQUIRED
+
+
+def test_submit_tenant_withdrawal_rejects_duplicate_pending_request(monkeypatch):
+	service = LeaseService()
+	fake_repo = _FakeRepo()
+	fake_repo.get_by_id_result = _sample_active_lease()
+	fake_repo.lease_tenants = [
+		LeaseTenantRecord(id=1, lease_id=10, tenant_id=1, is_lead_tenant=True, rent_share=None),
+		LeaseTenantRecord(id=2, lease_id=10, tenant_id=2, is_lead_tenant=False, rent_share=None),
+	]
+	fake_repo.change_requests = [
+		LeaseChangeRequestRecord(
+			id=1,
+			lease_id=10,
+			tenant_id=2,
+			request_type=LeaseService.TENANT_WITHDRAWAL_REPLACEMENT_REQUIRED,
+			request_status=LeaseService.REQUESTED,
+			proposed_move_out_date=None,
+			approved_by_employee_id=None,
+			notes=None,
+		)
+	]
+	_wire(monkeypatch, fake_repo)
+
+	with pytest.raises(OperationNotAllowedError):
+		service.submit_tenant_withdrawal_request(lease_id=10, tenant_id=2)
+
+
+def test_terminate_tenant_from_joint_lease_removes_membership(monkeypatch):
+	service = LeaseService()
+	fake_repo = _FakeRepo()
+	fake_repo.get_by_id_result = _sample_active_lease()
+	fake_repo.lease_tenants = [
+		LeaseTenantRecord(id=1, lease_id=10, tenant_id=1, is_lead_tenant=True, rent_share=None),
+		LeaseTenantRecord(id=2, lease_id=10, tenant_id=2, is_lead_tenant=False, rent_share=None),
+	]
+	_wire(monkeypatch, fake_repo)
+
+	service.terminate_tenant_from_joint_lease(lease_id=10, tenant_id=2)
+
+	tenant_ids = {item.tenant_id for item in fake_repo.list_lease_tenants(10)}
+	assert tenant_ids == {1}
+	assert fake_repo.primary_tenant_updates[-1] == (10, 1)
+
+
+def test_terminate_tenant_from_joint_lease_updates_primary_when_lead_leaves(monkeypatch):
+	service = LeaseService()
+	fake_repo = _FakeRepo()
+	fake_repo.get_by_id_result = _sample_active_lease()
+	fake_repo.lease_tenants = [
+		LeaseTenantRecord(id=1, lease_id=10, tenant_id=1, is_lead_tenant=True, rent_share=None),
+		LeaseTenantRecord(id=2, lease_id=10, tenant_id=2, is_lead_tenant=False, rent_share=None),
+	]
+	_wire(monkeypatch, fake_repo)
+
+	service.terminate_tenant_from_joint_lease(lease_id=10, tenant_id=1)
+
+	tenants = fake_repo.list_lease_tenants(10)
+	assert len(tenants) == 1
+	assert tenants[0].tenant_id == 2
+	assert tenants[0].is_lead_tenant is True
+	assert fake_repo.primary_tenant_updates[-1] == (10, 2)
 
 
 def test_replace_withdrawn_tenant_swaps_membership(monkeypatch):

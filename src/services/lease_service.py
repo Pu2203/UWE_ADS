@@ -407,6 +407,15 @@ class LeaseService:
 				raise OperationNotAllowedError(
 					"Use whole tenancy termination for sole tenancy."
 				)
+			existing_requests = repo.list_change_requests(
+				lease_id=lease_id,
+				request_type=self.TENANT_WITHDRAWAL_REPLACEMENT_REQUIRED,
+				request_status=self.REQUESTED,
+			)
+			if any(item.tenant_id == tenant_id for item in existing_requests):
+				raise OperationNotAllowedError(
+					"A pending tenant termination request already exists for this tenant."
+				)
 
 			return repo.create_change_request(
 				lease_id=lease_id,
@@ -416,6 +425,53 @@ class LeaseService:
 				proposed_move_out_date=proposed_move_out_date,
 				notes="Tenant Withdrawal / Tenant Replacement Required",
 			)
+
+	def terminate_tenant_from_joint_lease(
+		self,
+		lease_id: int,
+		tenant_id: int,
+	) -> None:
+		with get_session() as session:
+			repo = LeaseRepository(session)
+			lease = repo.get_by_id(lease_id)
+			if lease is None:
+				raise NotFoundError(f"Lease {lease_id} not found")
+			if lease.lease_status not in {"PENDING", "ACTIVE"}:
+				raise OperationNotAllowedError("Only active or pending tenancy can remove a tenant.")
+
+			self._ensure_lead_tenant_assignment(repo, lease)
+			tenants = repo.list_lease_tenants(lease_id)
+			if tenant_id not in {item.tenant_id for item in tenants}:
+				raise OperationNotAllowedError("Tenant is not part of this lease.")
+			if len(tenants) <= 1:
+				raise OperationNotAllowedError("Use whole tenancy termination for sole tenancy.")
+
+			repo.remove_lease_tenant(lease_id=lease_id, tenant_id=tenant_id)
+			remaining_tenants = repo.list_lease_tenants(lease_id)
+			if not remaining_tenants:
+				raise OperationNotAllowedError("Cannot remove the final tenant from the lease.")
+
+			if not any(item.is_lead_tenant for item in remaining_tenants):
+				repo.set_lead_tenant(lease_id=lease_id, tenant_id=remaining_tenants[0].tenant_id)
+				remaining_tenants = repo.list_lease_tenants(lease_id)
+
+			lead_tenant_id = next(
+				(item.tenant_id for item in remaining_tenants if item.is_lead_tenant),
+				remaining_tenants[0].tenant_id,
+			)
+			repo.update_primary_tenant(lease_id=lease_id, tenant_id=lead_tenant_id)
+
+			withdrawal_requests = repo.list_change_requests(
+				lease_id=lease_id,
+				request_type=self.TENANT_WITHDRAWAL_REPLACEMENT_REQUIRED,
+				request_status=self.REQUESTED,
+			)
+			for request in withdrawal_requests:
+				if request.tenant_id == tenant_id:
+					repo.update_change_request_status(
+						request_id=request.id,
+						request_status=self.FULFILLED,
+					)
 
 	def replace_withdrawn_tenant(
 		self,
@@ -460,6 +516,12 @@ class LeaseService:
 			)
 			if leaving_is_lead:
 				repo.set_lead_tenant(lease_id=lease_id, tenant_id=new_tenant_id)
+			updated_tenants = repo.list_lease_tenants(lease_id)
+			lead_tenant_id = next(
+				(item.tenant_id for item in updated_tenants if item.is_lead_tenant),
+				updated_tenants[0].tenant_id,
+			)
+			repo.update_primary_tenant(lease_id=lease_id, tenant_id=lead_tenant_id)
 
 			withdrawal_requests = repo.list_change_requests(
 				lease_id=lease_id,

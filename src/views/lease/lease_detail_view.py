@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
 	QDialog,
 	QDialogButtonBox,
 	QFormLayout,
 	QGroupBox,
 	QLabel,
+	QPushButton,
 	QTableWidget,
 	QTableWidgetItem,
 	QVBoxLayout,
@@ -17,6 +19,8 @@ from src.services.lease_service import LeaseTenantRow
 
 
 class LeaseDetailView(QDialog):
+	terminate_tenant_requested = Signal(int, int)  # lease_id, tenant_id
+
 	def __init__(
 		self,
 		lease: LeaseRow,
@@ -58,8 +62,10 @@ class LeaseDetailView(QDialog):
 
 		tenant_box = QGroupBox("Tenants")
 		tenant_layout = QVBoxLayout(tenant_box)
-		tenant_table = QTableWidget(0, 4)
-		tenant_table.setHorizontalHeaderLabels(["Tenant ID", "Tenant", "Lead", "Rent Share"])
+		is_joint_lease = len(tenant_rows) > 1
+		can_terminate_individual_tenant = is_joint_lease and lease.lease_status in {"PENDING", "ACTIVE"}
+		tenant_table = QTableWidget(0, 5)
+		tenant_table.setHorizontalHeaderLabels(["Tenant ID", "Tenant", "Lead", "Rent Share", "Action"])
 		tenant_table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
 		tenant_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
 		tenant_table.horizontalHeader().setStretchLastSection(True)
@@ -75,7 +81,21 @@ class LeaseDetailView(QDialog):
 				item = QTableWidgetItem(value)
 				item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
 				tenant_table.setItem(row_index, col_index, item)
+			if can_terminate_individual_tenant:
+				terminate_btn = QPushButton("Terminate")
+				terminate_btn.clicked.connect(
+					lambda _, lease_id=lease.id, current_tenant_id=tenant_row.tenant_id: (
+						self.terminate_tenant_requested.emit(lease_id, current_tenant_id)
+					)
+				)
+				tenant_table.setCellWidget(row_index, 4, terminate_btn)
+			else:
+				action_item = QTableWidgetItem("—")
+				action_item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+				tenant_table.setItem(row_index, 4, action_item)
 		tenant_layout.addWidget(tenant_table)
+		if not is_joint_lease:
+			tenant_layout.addWidget(QLabel("Individual terminate is available only for joint lease."))
 		root.addWidget(tenant_box)
 
 		buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)

@@ -34,6 +34,7 @@ class _FakeRepo:
 		self.apartment_status_result = "AVAILABLE"
 		self.apartment_monthly_rent_result = 1450.0
 		self.apartment_max_tenants_result = 3
+		self.active_lease_tenant_ids: set[int] = set()
 		self.active_lease_result = None
 		self.active_lease_count_result = 0
 		self.get_by_id_result = None
@@ -63,6 +64,10 @@ class _FakeRepo:
 
 	def get_apartment_max_tenants(self, _apartment_id: int):
 		return self.apartment_max_tenants_result
+
+	def tenant_has_active_lease(self, tenant_id: int, exclude_lease_id=None):
+		_ = exclude_lease_id
+		return tenant_id in self.active_lease_tenant_ids
 
 	def create(self, **kwargs):
 		self.created_payload = kwargs
@@ -268,6 +273,18 @@ def test_create_lease_rejects_second_active_lease_for_same_flat(monkeypatch):
 		service.create_lease(payload)
 
 
+def test_create_lease_rejects_when_tenant_has_another_active_lease(monkeypatch):
+	service = LeaseService()
+	fake_repo = _FakeRepo()
+	payload = _sample_lease_data()
+	payload.lease_status = "ACTIVE"
+	fake_repo.active_lease_tenant_ids = {1}
+	_wire(monkeypatch, fake_repo)
+
+	with pytest.raises(OperationNotAllowedError):
+		service.create_lease(payload)
+
+
 def test_activate_lease_rejects_when_other_active_exists(monkeypatch):
 	service = LeaseService()
 	fake_repo = _FakeRepo()
@@ -313,6 +330,28 @@ def test_activate_lease_sets_apartment_occupied(monkeypatch):
 	assert fake_repo.updated_apartment_status_calls == [(11, "OCCUPIED")]
 
 
+def test_activate_lease_rejects_when_tenant_has_other_active_lease(monkeypatch):
+	service = LeaseService()
+	fake_repo = _FakeRepo()
+	fake_repo.get_by_id_result = LeaseRecord(
+		id=7,
+		tenant_id=1,
+		apartment_id=11,
+		start_date=date(2025, 1, 1),
+		end_date=date(2025, 12, 31),
+		available_from=None,
+		monthly_rent=1200.0,
+		deposit_amount=1200.0,
+		bills_included=False,
+		lease_status="PENDING",
+	)
+	fake_repo.active_lease_tenant_ids = {1}
+	_wire(monkeypatch, fake_repo)
+
+	with pytest.raises(OperationNotAllowedError):
+		service.activate_lease(7)
+
+
 def test_end_lease_future_move_out_keeps_apartment_occupied(monkeypatch):
 	service = LeaseService()
 	fake_repo = _FakeRepo()
@@ -356,6 +395,20 @@ def test_add_tenant_to_lease_rejects_when_flat_capacity_reached(monkeypatch):
 
 	with pytest.raises(OperationNotAllowedError):
 		service.add_tenant_to_lease(lease_id=10, tenant_id=4)
+
+
+def test_add_tenant_to_active_lease_rejects_when_tenant_has_other_active_lease(monkeypatch):
+	service = LeaseService()
+	fake_repo = _FakeRepo()
+	fake_repo.get_by_id_result = _sample_active_lease()
+	fake_repo.lease_tenants = [
+		LeaseTenantRecord(id=1, lease_id=10, tenant_id=1, is_lead_tenant=True, rent_share=None)
+	]
+	fake_repo.active_lease_tenant_ids = {2}
+	_wire(monkeypatch, fake_repo)
+
+	with pytest.raises(OperationNotAllowedError):
+		service.add_tenant_to_lease(lease_id=10, tenant_id=2)
 
 
 def test_submit_whole_tenancy_termination_requires_all_joint_tenants(monkeypatch):
@@ -454,6 +507,21 @@ def test_replace_withdrawn_tenant_swaps_membership(monkeypatch):
 	assert new_assignment_id > 0
 	tenant_ids = {item.tenant_id for item in fake_repo.list_lease_tenants(10)}
 	assert tenant_ids == {1, 3}
+
+
+def test_replace_withdrawn_tenant_rejects_if_new_tenant_has_other_active_lease(monkeypatch):
+	service = LeaseService()
+	fake_repo = _FakeRepo()
+	fake_repo.get_by_id_result = _sample_active_lease()
+	fake_repo.lease_tenants = [
+		LeaseTenantRecord(id=1, lease_id=10, tenant_id=1, is_lead_tenant=True, rent_share=None),
+		LeaseTenantRecord(id=2, lease_id=10, tenant_id=2, is_lead_tenant=False, rent_share=None),
+	]
+	fake_repo.active_lease_tenant_ids = {3}
+	_wire(monkeypatch, fake_repo)
+
+	with pytest.raises(OperationNotAllowedError):
+		service.replace_withdrawn_tenant(lease_id=10, leaving_tenant_id=2, new_tenant_id=3)
 
 
 def test_end_tenancy_after_withdrawal_review_terminates_whole_lease(monkeypatch):

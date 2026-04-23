@@ -38,6 +38,8 @@ class _FakeRepo:
         self.office_address_and_city = (100, "Bristol")
         self.office_id_for_apartment = 5
         self.apartment_number_exists_result = False
+        self.occupant_labels = ["Jane Doe (#3)"]
+        self.maintenance_counts = (4, 2)
 
 
     def list_cities(self):
@@ -100,6 +102,12 @@ class _FakeRepo:
 
     def get_by_id(self, _apartment_id):
         return self._apartment
+
+    def list_current_occupant_labels(self, _apartment_id):
+        return list(self.occupant_labels)
+
+    def get_maintenance_request_counts(self, _apartment_id):
+        return self.maintenance_counts
 
     def create(self, **kwargs):
         self.created_payload = kwargs
@@ -182,6 +190,47 @@ def test_get_by_id_raises_when_missing(monkeypatch):
 
     with pytest.raises(NotFoundError):
         service.get_by_id(999)
+
+
+def test_get_detail_by_id_includes_occupants_and_maintenance_counts(monkeypatch):
+    service = ApartmentService()
+    apartment = SimpleNamespace(
+        id=9,
+        building_name="Riverside",
+        line1="12 Station Road",
+        city="Bristol",
+        apartment_type_code="ONE_BED",
+        apartment_number="A-101",
+        bedrooms=2,
+        bathrooms=1,
+        floor=3,
+        furnishing_type="Furnished",
+        parking_type="Allocated",
+        council_tax_band="C",
+        square_feet=560,
+        max_tenants=3,
+        active_tenants=2,
+        monthly_rent=900,
+        occupancy_status="OCCUPIED",
+        description="Sample apartment",
+        is_student_only=False,
+    )
+    fake_repo = _FakeRepo(apartment=apartment)
+    fake_repo.occupant_labels = ["Jane Doe (#3)", "John Smith (#4)"]
+    fake_repo.maintenance_counts = (5, 2)
+
+    monkeypatch.setattr(apartment_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(apartment_service_module, "ApartmentRepository", lambda _s: fake_repo)
+
+    detail = service.get_detail_by_id(9, user_role="front-desk", user_office_id=5)
+
+    assert detail.unit_number == "A-101"
+    assert detail.city_name == "Bristol"
+    assert detail.active_tenants == 2
+    assert detail.available_tenants == 1
+    assert detail.occupant_labels == ["Jane Doe (#3)", "John Smith (#4)"]
+    assert detail.total_maintenance_requests == 5
+    assert detail.open_maintenance_requests == 2
 
 
 def test_create_apartment_returns_new_id(monkeypatch):

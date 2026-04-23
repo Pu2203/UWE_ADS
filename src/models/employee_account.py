@@ -2,15 +2,26 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, func
-from sqlalchemy.orm import Mapped, mapped_column
 
-from src.models.base import Base
+class EmployeeAccount:
+    def __init__(
+        self,
+        account_id: int,
+        employee_id: int,
+        created_at: datetime | None = None,
+    ) -> None:
+        self._account_id = account_id
+        self._employee_id = employee_id
+        self._created_at = created_at
 
+    @property
+    def account_id(self) -> int:
+        return self._account_id
 
-class EmployeeAccount(Base):
-    __tablename__ = "employee_account"
+    @property
+    def employee_id(self) -> int:
+        return self._employee_id
 
-    account_id: Mapped[int] = mapped_column(ForeignKey("account.id", ondelete="CASCADE"), primary_key=True)
-    employee_id: Mapped[int] = mapped_column(ForeignKey("employee.id", ondelete="CASCADE"), nullable=False, unique=True)
-    created_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    @property
+    def created_at(self) -> datetime | None:
+        return self._created_at

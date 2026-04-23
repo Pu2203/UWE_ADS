@@ -52,11 +52,14 @@ _COLUMNS = [
     "Sq Ft",
     "Rent/mo",
     "Status",
+    "View",
 ]
+_STATUS_COLUMN_INDEX = _COLUMNS.index("Status")
 
 
 class ApartmentListView(QWidget):
     add_requested = Signal()
+    view_requested = Signal(int)    # apartment id
     edit_requested = Signal(int)    # apartment id
     delete_requested = Signal(int)  # apartment id
     filter_changed = Signal(object, object, object, str)  # city_id, type, status, search
@@ -151,9 +154,13 @@ class ApartmentListView(QWidget):
         self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self._table.setAlternatingRowColors(True)
         self._table.verticalHeader().setVisible(False)
-        self._table.horizontalHeader().setStretchLastSection(True)
+        self._table.horizontalHeader().setStretchLastSection(False)
         self._table.horizontalHeader().setSectionResizeMode(
             QHeaderView.ResizeMode.ResizeToContents
+        )
+        self._table.horizontalHeader().setSectionResizeMode(
+            len(_COLUMNS) - 1,
+            QHeaderView.ResizeMode.ResizeToContents,
         )
         self._table.itemSelectionChanged.connect(self._on_selection_changed)
         self._table.doubleClicked.connect(self._on_row_double_clicked)
@@ -198,9 +205,13 @@ class ApartmentListView(QWidget):
             for c, val in enumerate(values):
                 item = QTableWidgetItem(val)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-                if bg and c == len(values) - 1:
+                if bg and c == _STATUS_COLUMN_INDEX:
                     item.setBackground(bg)
                 self._table.setItem(r, c, item)
+
+            view_btn = QPushButton("View")
+            view_btn.clicked.connect(lambda _, apartment_id=apt.id: self.view_requested.emit(apartment_id))
+            self._table.setCellWidget(r, len(_COLUMNS) - 1, view_btn)
 
         self._count_label.setText(f"{len(rows)} apartment{'s' if len(rows) != 1 else ''}")
         self._on_selection_changed()

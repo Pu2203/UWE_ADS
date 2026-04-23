@@ -90,6 +90,10 @@ class LeaseService:
 					raise OperationNotAllowedError(
 						"A flat can only have one active lease agreement at a time."
 					)
+				if repo.tenant_has_active_lease(data.tenant_id):
+					raise OperationNotAllowedError(
+						"A tenant can only have one active lease at a time."
+					)
 
 			apartment_monthly_rent = repo.get_apartment_monthly_rent(data.apartment_id)
 			if apartment_monthly_rent is None:
@@ -142,6 +146,14 @@ class LeaseService:
 				raise OperationNotAllowedError(
 					"A flat can only have one active lease agreement at a time."
 				)
+
+			self._ensure_lead_tenant_assignment(repo, lease)
+			tenant_ids = {item.tenant_id for item in repo.list_lease_tenants(lease.id)}
+			for tenant_id in tenant_ids:
+				if repo.tenant_has_active_lease(tenant_id, exclude_lease_id=lease.id):
+					raise OperationNotAllowedError(
+						"A tenant can only have one active lease at a time."
+					)
 
 			repo.update_status(lease_id, "ACTIVE")
 			self._sync_apartment_status(repo, lease.apartment_id, has_active_lease=True)
@@ -207,6 +219,14 @@ class LeaseService:
 			)
 			return [self._to_row(record) for record in records]
 
+	def get_lease_by_id(self, lease_id: int) -> LeaseRow | None:
+		with get_session() as session:
+			repo = LeaseRepository(session)
+			record = repo.get_by_id(lease_id)
+			if record is None:
+				return None
+			return self._to_row(record)
+
 	def list_lease_tenants(self, lease_id: int) -> list[LeaseTenantRow]:
 		with get_session() as session:
 			repo = LeaseRepository(session)
@@ -241,6 +261,11 @@ class LeaseService:
 
 			if repo.lease_has_tenant(lease_id, tenant_id):
 				raise OperationNotAllowedError("Tenant is already part of this lease.")
+			if lease.lease_status == "ACTIVE":
+				if repo.tenant_has_active_lease(tenant_id, exclude_lease_id=lease_id):
+					raise OperationNotAllowedError(
+						"A tenant can only have one active lease at a time."
+					)
 
 			max_tenants = self._get_apartment_max_tenants(repo, lease.apartment_id)
 			current_tenants = repo.get_lease_tenant_count(lease_id)
@@ -415,6 +440,11 @@ class LeaseService:
 				raise NotFoundError(f"Tenant {new_tenant_id} not found")
 			if repo.lease_has_tenant(lease_id, new_tenant_id):
 				raise OperationNotAllowedError("New tenant is already part of this lease.")
+			if lease.lease_status == "ACTIVE":
+				if repo.tenant_has_active_lease(new_tenant_id, exclude_lease_id=lease_id):
+					raise OperationNotAllowedError(
+						"A tenant can only have one active lease at a time."
+					)
 
 			leaving_is_lead = any(
 				item.tenant_id == leaving_tenant_id and item.is_lead_tenant

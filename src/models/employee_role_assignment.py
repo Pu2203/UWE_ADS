@@ -2,17 +2,38 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import DateTime, ForeignKey, func
-from sqlalchemy.orm import Mapped, mapped_column
 
-from src.models.base import Base
+class EmployeeRoleAssignment:
+    def __init__(
+        self,
+        assignment_id: int,
+        employee_id: int,
+        role_id: int,
+        office_id: int | None = None,
+        assigned_at: datetime | None = None,
+    ) -> None:
+        self._assignment_id = assignment_id
+        self._employee_id = employee_id
+        self._role_id = role_id
+        self._office_id = office_id
+        self._assigned_at = assigned_at
 
+    @property
+    def assignment_id(self) -> int:
+        return self._assignment_id
 
-class EmployeeRoleAssignment(Base):
-    __tablename__ = "employee_role_assignment"
+    @property
+    def employee_id(self) -> int:
+        return self._employee_id
 
-    id: Mapped[int] = mapped_column(primary_key=True)
-    employee_id: Mapped[int] = mapped_column(ForeignKey("employee.id", ondelete="CASCADE"), nullable=False)
-    role_id: Mapped[int] = mapped_column(ForeignKey("role.id"), nullable=False)
-    office_id: Mapped[int | None] = mapped_column(ForeignKey("office.id"), nullable=True)
-    assigned_at: Mapped[datetime] = mapped_column(DateTime, server_default=func.now(), nullable=False)
+    @property
+    def role_id(self) -> int:
+        return self._role_id
+
+    @property
+    def office_id(self) -> int | None:
+        return self._office_id
+
+    @property
+    def assigned_at(self) -> datetime | None:
+        return self._assigned_at

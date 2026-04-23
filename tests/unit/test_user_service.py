@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import sys
 import types
+from datetime import datetime
+from datetime import timezone
 from types import SimpleNamespace
 
 import pytest
@@ -31,15 +33,27 @@ class _FakeRepo:
         self.assigned_role_payload = None
         self.updated_profile_payload = None
         self.updated_account_status_payload = None
+        self.updated_password_payload = None
+        self.updated_business_email_payload = None
         self.created_office_payload = None
         self.updated_office_payload = None
+        self.deleted_account_payload = None
         self.update_result = True
         self.update_account_status_result = True
+        self.update_password_result = True
+        self.update_business_email_result = True
         self.update_office_result = True
+        self.delete_account_result = True
         self.office_exists_result = False
+        self.personal_email_exists_result = False
         self.account_status_lookup = {100: "DISABLED", 101: "ACTIVE"}
         self.role_id_lookup = {"ADMIN": 1, "MANAGER": 2, "FRONT_DESK": 3}
         self.employee_lookup = {100: (55, 7)}
+        self.latest_password_reset_request = None
+        self.used_request_payload = None
+        self.cancelled_reset_payload = None
+        self.expire_calls = 0
+        self.role_business_emails = {1: [], 2: ["manager1.manager@paragonBristol.com"], 3: []}
 
     def list_users(self, office_id=None):
         rows = [
@@ -50,7 +64,8 @@ class _FakeRepo:
                 account_status="ACTIVE",
                 first_name="Alice",
                 last_name="Stone",
-                email="alice@example.com",
+                personal_email="alice@example.com",
+                business_email="frontdesk1.stone@paragonBristol.com",
                 phone="07111",
                 employment_status="ACTIVE",
                 office_id=7,
@@ -58,6 +73,9 @@ class _FakeRepo:
                 city_name="Bristol",
                 role_code="FRONT_DESK",
                 role_name="Front Desk Staff",
+                password_reset_status="PENDING",
+                password_reset_requested_at=datetime(2026, 4, 20, 9, 30, tzinfo=timezone.utc),
+                password_reset_expires_at=datetime(2026, 4, 21, 9, 30, tzinfo=timezone.utc),
             ),
             SimpleNamespace(
                 account_id=101,
@@ -66,7 +84,8 @@ class _FakeRepo:
                 account_status="ACTIVE",
                 first_name="Bob",
                 last_name="Mills",
-                email="bob@example.com",
+                personal_email="bob@example.com",
+                business_email="manager1.mills@paragonLondon.com",
                 phone="07222",
                 employment_status="ACTIVE",
                 office_id=9,
@@ -74,6 +93,9 @@ class _FakeRepo:
                 city_name="London",
                 role_code="MANAGER",
                 role_name="Manager",
+                password_reset_status=None,
+                password_reset_requested_at=None,
+                password_reset_expires_at=None,
             ),
         ]
         if office_id is None:
@@ -132,12 +154,50 @@ class _FakeRepo:
         self.updated_profile_payload = kwargs
         return self.update_result
 
+    def personal_email_exists(self, personal_email, exclude_account_id=None):
+        _ = personal_email
+        _ = exclude_account_id
+        return self.personal_email_exists_result
+
     def get_account_status(self, account_id):
         return self.account_status_lookup.get(account_id)
 
     def update_account_status(self, account_id, status):
         self.updated_account_status_payload = {"account_id": account_id, "status": status}
         return self.update_account_status_result
+
+    def expire_password_reset_requests(self, now_utc):
+        _ = now_utc
+        self.expire_calls += 1
+
+    def get_latest_password_reset_request(self, account_id):
+        _ = account_id
+        return self.latest_password_reset_request
+
+    def update_account_password(self, account_id, password_hash):
+        self.updated_password_payload = {"account_id": account_id, "password_hash": password_hash}
+        return self.update_password_result
+
+    def list_role_business_emails(self, role_id, exclude_employee_id=None):
+        _ = exclude_employee_id
+        return self.role_business_emails.get(role_id, [])
+
+    def update_business_email(self, employee_id, business_email):
+        self.updated_business_email_payload = {
+            "employee_id": employee_id,
+            "business_email": business_email,
+        }
+        return self.update_business_email_result
+
+    def mark_password_reset_request_used(self, request_id, used_at):
+        self.used_request_payload = {"request_id": request_id, "used_at": used_at}
+        return True
+
+    def cancel_other_password_reset_requests(self, account_id, exclude_request_id):
+        self.cancelled_reset_payload = {
+            "account_id": account_id,
+            "exclude_request_id": exclude_request_id,
+        }
 
     def get_role_id(self, role_code):
         return self.role_id_lookup.get(role_code)
@@ -152,13 +212,20 @@ class _FakeRepo:
             "office_id": office_id,
         }
 
+    def delete_account(self, account_id, employee_id):
+        self.deleted_account_payload = {
+            "account_id": account_id,
+            "employee_id": employee_id,
+        }
+        return self.delete_account_result
+
 
 def _sample_update_data() -> UserProfileUpdateData:
     return UserProfileUpdateData(
         account_id=100,
         first_name="Alice",
         last_name="Stone",
-        email="alice@example.com",
+        personal_email="alice@example.com",
         phone="07111",
         employment_status="ACTIVE",
         office_id=7,
@@ -186,6 +253,7 @@ def test_list_users_for_admin_returns_rows_from_same_office_only(monkeypatch):
     assert len(rows) == 1
     assert rows[0].username == "alice"
     assert rows[0].office_label == "Head Office (Bristol)"
+    assert rows[0].password_reset_status == "PENDING"
 
 
 def test_list_users_for_manager_returns_rows_from_all_offices(monkeypatch):
@@ -219,6 +287,17 @@ def test_update_user_profile_validates_required_fields(monkeypatch):
 
     with pytest.raises(ValidationError):
         service.update_user_profile(actor_role="admin", data=data, actor_office_id=7)
+
+
+def test_update_user_profile_rejects_duplicate_personal_email(monkeypatch):
+    service = UserService()
+    fake_repo = _FakeRepo()
+    fake_repo.personal_email_exists_result = True
+    monkeypatch.setattr(user_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(user_service_module, "UserRepository", lambda _s: fake_repo)
+
+    with pytest.raises(ValidationError):
+        service.update_user_profile(actor_role="admin", data=_sample_update_data(), actor_office_id=7)
 
 
 def test_update_user_profile_raises_when_user_not_found(monkeypatch):
@@ -270,12 +349,22 @@ def test_assign_role_manager_can_assign_admin(monkeypatch):
     monkeypatch.setattr(user_service_module, "get_session", lambda: _FakeSession())
     monkeypatch.setattr(user_service_module, "UserRepository", lambda _s: fake_repo)
 
-    service.assign_role(actor_role="manager", account_id=100, role_code="ADMIN", actor_office_id=7)
+    business_email = service.assign_role(
+        actor_role="manager",
+        account_id=100,
+        role_code="ADMIN",
+        actor_office_id=7,
+    )
 
     assert fake_repo.assigned_role_payload == {
         "employee_id": 55,
         "role_id": 1,
         "office_id": 7,
+    }
+    assert business_email == "admin1.stone@paragonBristol.com"
+    assert fake_repo.updated_business_email_payload == {
+        "employee_id": 55,
+        "business_email": "admin1.stone@paragonBristol.com",
     }
 
 
@@ -321,6 +410,55 @@ def test_approve_account_rejects_active_account(monkeypatch):
 
     with pytest.raises(OperationNotAllowedError):
         service.approve_account(actor_role="manager", account_id=101)
+
+
+def test_delete_account_requires_admin_or_manager(monkeypatch):
+    service = UserService()
+    fake_repo = _FakeRepo()
+    monkeypatch.setattr(user_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(user_service_module, "UserRepository", lambda _s: fake_repo)
+
+    with pytest.raises(OperationNotAllowedError):
+        service.delete_account(actor_role="front-desk", account_id=100)
+
+
+def test_delete_account_rejects_deleting_current_user(monkeypatch):
+    service = UserService()
+    fake_repo = _FakeRepo()
+    monkeypatch.setattr(user_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(user_service_module, "UserRepository", lambda _s: fake_repo)
+    monkeypatch.setattr(
+        user_service_module.session_state,
+        "get_current_user",
+        lambda: SimpleNamespace(id=100, office_id=7),
+    )
+
+    with pytest.raises(OperationNotAllowedError):
+        service.delete_account(actor_role="manager", account_id=100, actor_office_id=7)
+
+
+def test_delete_account_deletes_target_and_writes_audit_log(monkeypatch):
+    service = UserService()
+    fake_repo = _FakeRepo()
+    monkeypatch.setattr(user_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(user_service_module, "UserRepository", lambda _s: fake_repo)
+    monkeypatch.setattr(
+        user_service_module.session_state,
+        "get_current_user",
+        lambda: SimpleNamespace(id=999, office_id=7),
+    )
+    audit_calls = []
+    monkeypatch.setattr(
+        user_service_module,
+        "write_audit_log",
+        lambda **kwargs: audit_calls.append(kwargs),
+    )
+
+    service.delete_account(actor_role="manager", account_id=100, actor_office_id=7)
+
+    assert fake_repo.deleted_account_payload == {"account_id": 100, "employee_id": 55}
+    assert audit_calls[0]["account_id"] == 999
+    assert audit_calls[0]["status"] == "DELETED"
 
 
 def test_add_office_requires_admin_or_manager(monkeypatch):
@@ -419,3 +557,72 @@ def test_update_office_manager_can_edit_details(monkeypatch):
     assert fake_repo.updated_office_payload is not None
     assert fake_repo.updated_office_payload["office_id"] == 7
     assert fake_repo.updated_office_payload["office_name"] == "Head Office Updated"
+
+
+def test_issue_temporary_password_requires_pending_request(monkeypatch):
+    service = UserService()
+    fake_repo = _FakeRepo()
+    monkeypatch.setattr(user_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(user_service_module, "UserRepository", lambda _s: fake_repo)
+
+    with pytest.raises(OperationNotAllowedError):
+        service.issue_temporary_password(actor_role="manager", account_id=100, actor_office_id=7)
+
+
+def test_issue_temporary_password_respects_admin_scope(monkeypatch):
+    service = UserService()
+    fake_repo = _FakeRepo()
+    fake_repo.latest_password_reset_request = SimpleNamespace(
+        id=77,
+        account_id=101,
+        status="PENDING",
+        requested_at=datetime(2026, 4, 20, 9, 30, tzinfo=timezone.utc),
+        expires_at=datetime(2026, 4, 21, 9, 30, tzinfo=timezone.utc),
+    )
+    monkeypatch.setattr(user_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(user_service_module, "UserRepository", lambda _s: fake_repo)
+
+    with pytest.raises(NotFoundError):
+        service.issue_temporary_password(actor_role="admin", account_id=101, actor_office_id=7)
+
+
+def test_issue_temporary_password_updates_hash_and_marks_request_used(monkeypatch):
+    service = UserService()
+    fake_repo = _FakeRepo()
+    fake_repo.latest_password_reset_request = SimpleNamespace(
+        id=77,
+        account_id=100,
+        status="PENDING",
+        requested_at=datetime(2026, 4, 20, 9, 30, tzinfo=timezone.utc),
+        expires_at=datetime(2026, 4, 21, 9, 30, tzinfo=timezone.utc),
+    )
+    monkeypatch.setattr(user_service_module, "get_session", lambda: _FakeSession())
+    monkeypatch.setattr(user_service_module, "UserRepository", lambda _s: fake_repo)
+    monkeypatch.setattr(user_service_module, "generate_temporary_password", lambda: "TempPass123")
+    monkeypatch.setattr(user_service_module, "hash_password", lambda _p: "hashed_temp_pass")
+    monkeypatch.setattr(
+        user_service_module.session_state,
+        "get_current_user",
+        lambda: SimpleNamespace(id=999, office_id=7),
+    )
+    audit_calls = []
+    monkeypatch.setattr(
+        user_service_module,
+        "write_audit_log",
+        lambda **kwargs: audit_calls.append(kwargs),
+    )
+
+    temporary_password = service.issue_temporary_password(
+        actor_role="manager",
+        account_id=100,
+        actor_office_id=7,
+    )
+
+    assert temporary_password == "TempPass123"
+    assert fake_repo.updated_password_payload == {
+        "account_id": 100,
+        "password_hash": "hashed_temp_pass",
+    }
+    assert fake_repo.used_request_payload is not None
+    assert fake_repo.cancelled_reset_payload == {"account_id": 100, "exclude_request_id": 77}
+    assert audit_calls[0]["account_id"] == 999

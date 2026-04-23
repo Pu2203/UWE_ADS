@@ -26,6 +26,8 @@ _STATUS_COLORS: dict[str, QColor] = {
 
 class LeaseListView(QWidget):
 	create_requested = Signal()
+	add_tenant_requested = Signal(int)
+	detail_requested = Signal(int)
 	activate_requested = Signal(int)
 	end_requested = Signal(int)
 	terminate_requested = Signal(int)
@@ -65,6 +67,11 @@ class LeaseListView(QWidget):
 		self._create_btn.clicked.connect(self.create_requested)
 		actions.addWidget(self._create_btn)
 
+		self._add_tenant_btn = QPushButton("Add Tenant")
+		self._add_tenant_btn.setEnabled(False)
+		self._add_tenant_btn.clicked.connect(self._on_add_tenant)
+		actions.addWidget(self._add_tenant_btn)
+
 		self._activate_btn = QPushButton("Activate")
 		self._activate_btn.setEnabled(False)
 		self._activate_btn.clicked.connect(self._on_activate)
@@ -98,6 +105,7 @@ class LeaseListView(QWidget):
 		self._table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
 		self._table.horizontalHeader().setStretchLastSection(True)
 		self._table.itemSelectionChanged.connect(self._on_selection_changed)
+		self._table.doubleClicked.connect(self._on_row_double_clicked)
 		layout.addWidget(self._table)
 
 	def load_data(
@@ -106,18 +114,21 @@ class LeaseListView(QWidget):
 		tenant_labels: dict[int, str] | None = None,
 		apartment_labels: dict[int, str] | None = None,
 		tenant_counts: dict[int, int] | None = None,
+		lead_tenant_ids: dict[int, int] | None = None,
 	) -> None:
 		self._row_ids = []
 		self._rows = list(rows)
 		tenant_labels = tenant_labels or {}
 		apartment_labels = apartment_labels or {}
 		tenant_counts = tenant_counts or {}
+		lead_tenant_ids = lead_tenant_ids or {}
 		self._table.setRowCount(len(rows))
 		for index, row in enumerate(rows):
 			self._row_ids.append(row.id)
+			lead_tenant_id = int(lead_tenant_ids.get(row.id, row.tenant_id))
 			values = [
 				str(row.id),
-				tenant_labels.get(row.tenant_id, f"Tenant #{row.tenant_id}"),
+				tenant_labels.get(lead_tenant_id, f"Tenant #{lead_tenant_id}"),
 				apartment_labels.get(row.apartment_id, f"Apartment #{row.apartment_id}"),
 				str(row.start_date),
 				str(row.end_date),
@@ -152,15 +163,22 @@ class LeaseListView(QWidget):
 	def _on_selection_changed(self) -> None:
 		selected_row = self._selected_lease()
 		if selected_row is None:
+			self._add_tenant_btn.setEnabled(False)
 			self._activate_btn.setEnabled(False)
 			self._end_btn.setEnabled(False)
 			self._terminate_btn.setEnabled(False)
 			return
 
 		status = selected_row.lease_status
+		self._add_tenant_btn.setEnabled(status in {"PENDING", "ACTIVE"})
 		self._activate_btn.setEnabled(status == "PENDING")
 		self._end_btn.setEnabled(status in {"PENDING", "ACTIVE"})
 		self._terminate_btn.setEnabled(status in {"PENDING", "ACTIVE"})
+
+	def _on_add_tenant(self) -> None:
+		lease_id = self._selected_lease_id()
+		if lease_id is not None:
+			self.add_tenant_requested.emit(lease_id)
 
 	def _on_activate(self) -> None:
 		lease_id = self._selected_lease_id()
@@ -179,3 +197,8 @@ class LeaseListView(QWidget):
 
 	def _on_filter_changed(self) -> None:
 		self.status_filter_changed.emit(self._status_filter.currentData())
+
+	def _on_row_double_clicked(self) -> None:
+		lease_id = self._selected_lease_id()
+		if lease_id is not None:
+			self.detail_requested.emit(lease_id)

@@ -3,17 +3,25 @@ from __future__ import annotations
 from dataclasses import dataclass
 from datetime import date
 from datetime import datetime, timezone
+from datetime import timedelta
+import re
 
 from sqlalchemy import text
 
 from src.core.exceptions import DuplicateError
 from src.core.exceptions import NotFoundError
 from src.core.exceptions import ValidationError
+from src.core.security import encode_ni_number
+from src.core.security import generate_token_hash
+from src.core.security import hash_ni_number
 from src.core.security import hash_password
 from src.core.security import verify_password
 from src.core.session_state import SessionUser
 from src.core.session_state import session_state
+from src.core.validators import validate_date_of_birth
+from src.core.validators import validate_ni_number
 from src.database.session_manager import get_session
+from src.services.audit_service import write_audit_log
 
 ROLE_SCREEN_PERMISSIONS: dict[str, set[str]] = {
     "admin": {
@@ -85,7 +93,8 @@ class UserSettingsProfile:
     username: str
     first_name: str | None
     last_name: str | None
-    email: str | None
+    personal_email: str | None
+    business_email: str | None
     phone: str | None
     roles: list[str]
     dob: object | None
@@ -100,14 +109,20 @@ class RegistrationOfficeOption:
 
 @dataclass(frozen=True)
 class RegisterAccountData:
-    username: str
     password: str
     first_name: str
     last_name: str
     dob: date
     office_id: int
-    email: str | None = None
+    personal_email: str | None = None
+    ni_number: str | None = None
     phone: str | None = None
+
+
+@dataclass(frozen=True)
+class RegisteredAccountResult:
+    account_id: int
+    username: str
 
 
 class AuthService:
@@ -195,6 +210,74 @@ class AuthService:
                 {"password_hash": new_password_hash, "account_id": account_id},
             )
 
+    def request_password_reset(self, username: str, email: str) -> None:
+        normalized_username = username.strip()
+        normalized_email = email.strip().lower()
+        if not normalized_username:
+            raise ValidationError("Username is required.")
+        if not normalized_email:
+            raise ValidationError("Email is required.")
+
+        now_utc = datetime.now(timezone.utc)
+        expires_at = now_utc + timedelta(hours=24)
+
+        with get_session() as session:
+            self._expire_password_reset_requests(session=session, now_utc=now_utc)
+            row = session.execute(
+                text(
+                    "SELECT a.id AS account_id, a.status, e.office_id "
+                    "FROM account a "
+                    "JOIN employee_account ea ON ea.account_id = a.id "
+                    "JOIN employee e ON e.id = ea.employee_id "
+                    "WHERE a.username = :username "
+                    "AND LOWER(e.business_email) = :email "
+                    "AND a.account_type = 'EMPLOYEE' "
+                    "LIMIT 1"
+                ),
+                {"username": normalized_username, "email": normalized_email},
+            ).first()
+            if row is None or str(row.status) == "DISABLED":
+                return
+
+            pending_request = session.execute(
+                text(
+                    "SELECT id "
+                    "FROM password_reset_request "
+                    "WHERE account_id = :account_id "
+                    "AND status = 'PENDING' "
+                    "AND used_at IS NULL "
+                    "AND expires_at > :now_utc "
+                    "ORDER BY requested_at DESC, id DESC "
+                    "LIMIT 1"
+                ),
+                {"account_id": int(row.account_id), "now_utc": now_utc},
+            ).first()
+            if pending_request is not None:
+                return
+
+            session.execute(
+                text(
+                    "INSERT INTO password_reset_request (account_id, token_hash, expires_at) "
+                    "VALUES (:account_id, :token_hash, :expires_at)"
+                ),
+                {
+                    "account_id": int(row.account_id),
+                    "token_hash": generate_token_hash(),
+                    "expires_at": expires_at,
+                },
+            )
+            request_id = int(session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
+            write_audit_log(
+                session=session,
+                account_id=int(row.account_id),
+                office_id=int(row.office_id) if row.office_id is not None else None,
+                action_type="PASSWORD_RESET_REQUESTED",
+                entity_type="password_reset_request",
+                entity_id=request_id,
+                description="Password reset request submitted from login screen.",
+                status="PENDING",
+            )
+
     def get_allowed_screens(self, user: SessionUser) -> list[str]:
         allowed = ROLE_SCREEN_PERMISSIONS.get(user.role, set())
         return [screen for screen in SCREEN_ORDER if screen in allowed]
@@ -212,7 +295,8 @@ class AuthService:
         with get_session() as session:
             base = session.execute(
                 text(
-                    "SELECT a.username, e.first_name, e.last_name, e.email, e.phone, e.dob, e.employment_status "
+                    "SELECT a.username, e.first_name, e.last_name, e.personal_email, e.business_email, "
+                    "e.phone, e.dob, e.employment_status "
                     "FROM account a "
                     "LEFT JOIN employee_account ea ON ea.account_id = a.id "
                     "LEFT JOIN employee e ON e.id = ea.employee_id "
@@ -241,7 +325,12 @@ class AuthService:
                 username=str(base.username),
                 first_name=str(base.first_name) if base.first_name is not None else None,
                 last_name=str(base.last_name) if base.last_name is not None else None,
-                email=str(base.email) if base.email is not None else None,
+                personal_email=(
+                    str(base.personal_email) if base.personal_email is not None else None
+                ),
+                business_email=(
+                    str(base.business_email) if base.business_email is not None else None
+                ),
                 phone=str(base.phone) if base.phone is not None else None,
                 roles=[str(row.role_name) for row in role_rows],
                 dob=base.dob,
@@ -273,16 +362,14 @@ class AuthService:
                 for row in rows
             ]
 
-    def register_account(self, data: RegisterAccountData) -> int:
-        username = data.username.strip()
+    def register_account(self, data: RegisterAccountData) -> RegisteredAccountResult:
         password = data.password
         first_name = data.first_name.strip()
         last_name = data.last_name.strip()
-        email = (data.email or "").strip()
+        personal_email = (data.personal_email or "").strip().lower()
+        ni_number = (data.ni_number or "").strip().upper().replace(" ", "")
         phone = (data.phone or "").strip() or None
 
-        if not username:
-            raise ValidationError("Username is required.")
         if not password:
             raise ValidationError("Password is required.")
         if not first_name:
@@ -293,17 +380,19 @@ class AuthService:
             raise ValidationError("Date of birth is required.")
         if not data.office_id:
             raise ValidationError("Office is required.")
+        if not personal_email:
+            raise ValidationError("Personal email is required.")
+        if not ni_number:
+            raise ValidationError("NI number is required.")
         if len(password) < 8:
             raise ValidationError("Password must be at least 8 characters.")
 
-        with get_session() as session:
-            existing_account = session.execute(
-                text("SELECT 1 FROM account WHERE username = :username LIMIT 1"),
-                {"username": username},
-            ).first()
-            if existing_account is not None:
-                raise DuplicateError("Username already exists.")
+        dob = validate_date_of_birth(data.dob)
+        validate_ni_number(ni_number)
+        ni_hash = hash_ni_number(ni_number)
+        ni_cipher = encode_ni_number(ni_number)
 
+        with get_session() as session:
             office = session.execute(
                 text("SELECT id FROM office WHERE id = :office_id AND is_active = TRUE LIMIT 1"),
                 {"office_id": data.office_id},
@@ -311,14 +400,25 @@ class AuthService:
             if office is None:
                 raise NotFoundError("Selected office was not found.")
 
-            if email:
-                existing_email = session.execute(
-                    text("SELECT 1 FROM employee WHERE LOWER(email) = LOWER(:email) LIMIT 1"),
-                    {"email": email},
-                ).first()
-                if existing_email is not None:
-                    raise DuplicateError("Email already exists.")
+            existing_email = session.execute(
+                text("SELECT 1 FROM employee WHERE LOWER(personal_email) = :personal_email LIMIT 1"),
+                {"personal_email": personal_email},
+            ).first()
+            if existing_email is not None:
+                raise DuplicateError("Personal email already exists.")
 
+            existing_ni = session.execute(
+                text("SELECT 1 FROM employee WHERE ni_hash = :ni_hash LIMIT 1"),
+                {"ni_hash": ni_hash},
+            ).first()
+            if existing_ni is not None:
+                raise DuplicateError("NI number already exists.")
+
+            username = self._generate_registration_username(
+                session=session,
+                first_name=first_name,
+                last_name=last_name,
+            )
             password_hash = hash_password(password)
             session.execute(
                 text(
@@ -330,13 +430,14 @@ class AuthService:
             account_id = int(session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
 
             employee_code = self._generate_employee_code(session=session)
-            safe_email = email or f"{username}@pending.local"
             session.execute(
                 text(
                     "INSERT INTO employee ("
-                    "office_id, employee_code, first_name, last_name, email, phone, employment_status, dob, hired_at"
+                    "office_id, employee_code, first_name, last_name, personal_email, business_email, "
+                    "phone, ni_cipher, ni_hash, employment_status, dob, hired_at"
                     ") VALUES ("
-                    ":office_id, :employee_code, :first_name, :last_name, :email, :phone, 'ACTIVE', :dob, CURRENT_DATE"
+                    ":office_id, :employee_code, :first_name, :last_name, :personal_email, NULL, "
+                    ":phone, :ni_cipher, :ni_hash, 'ACTIVE', :dob, CURRENT_DATE"
                     ")"
                 ),
                 {
@@ -344,9 +445,11 @@ class AuthService:
                     "employee_code": employee_code,
                     "first_name": first_name,
                     "last_name": last_name,
-                    "email": safe_email,
+                    "personal_email": personal_email,
                     "phone": phone,
-                    "dob": data.dob,
+                    "ni_cipher": ni_cipher,
+                    "ni_hash": ni_hash,
+                    "dob": dob,
                 },
             )
             employee_id = int(session.execute(text("SELECT LAST_INSERT_ID() AS id")).scalar_one())
@@ -359,22 +462,51 @@ class AuthService:
                 {"account_id": account_id, "employee_id": employee_id},
             )
 
-            role_id = session.execute(
-                text("SELECT id FROM role WHERE code = 'FRONT_DESK' ORDER BY id LIMIT 1")
-            ).scalar_one_or_none()
-            if role_id is not None:
-                session.execute(
-                    text(
-                        "INSERT INTO employee_role_assignment (employee_id, role_id, office_id) "
-                        "VALUES (:employee_id, :role_id, :office_id)"
-                    ),
-                    {"employee_id": employee_id, "role_id": int(role_id), "office_id": int(data.office_id)},
-                )
-
-            return account_id
+            return RegisteredAccountResult(account_id=account_id, username=username)
 
     @staticmethod
     def _generate_employee_code(session: object) -> str:
         row = session.execute(text("SELECT COALESCE(MAX(id), 0) + 1 AS next_id FROM employee")).first()
         next_id = int(row.next_id) if row is not None else 1
         return f"EMP-REG-{next_id:06d}"
+
+    @staticmethod
+    def _generate_registration_username(session: object, first_name: str, last_name: str) -> str:
+        first_name_parts = re.findall(r"[a-z0-9]+", first_name.strip().lower())
+        last_name_token = re.sub(r"[^a-z0-9]+", "", last_name.strip().lower())
+        prefix = "".join(part[0] for part in first_name_parts if part) or "u"
+        if not last_name_token:
+            last_name_token = "user"
+
+        rows = session.execute(
+            text(
+                "SELECT username "
+                "FROM account "
+                "WHERE username LIKE :username_like"
+            ),
+            {"username_like": f"{prefix}%"},
+        ).all()
+
+        pattern = re.compile(rf"^{re.escape(prefix)}(\d+)-[a-z0-9]+$")
+        max_number = 0
+        for row in rows:
+            username = str(row.username or "").strip().lower()
+            match = pattern.match(username)
+            if match is None:
+                continue
+            max_number = max(max_number, int(match.group(1)))
+        next_number = max_number + 1
+        return f"{prefix}{next_number}-{last_name_token}"
+
+    @staticmethod
+    def _expire_password_reset_requests(session: object, now_utc: datetime) -> None:
+        session.execute(
+            text(
+                "UPDATE password_reset_request "
+                "SET status = 'EXPIRED' "
+                "WHERE status = 'PENDING' "
+                "AND used_at IS NULL "
+                "AND expires_at <= :now_utc"
+            ),
+            {"now_utc": now_utc},
+        )

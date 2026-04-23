@@ -31,11 +31,15 @@ class UserManagementView(QWidget):
     edit_office_requested = Signal()
     edit_requested = Signal(int)
     assign_role_requested = Signal(int)
+    delete_requested = Signal(int)
     approve_requested = Signal(int)
+    issue_temporary_password_requested = Signal(int)
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
-        self._account_ids: list[int] = []
+        self._approved_account_ids: list[int] = []
+        self._pending_account_ids: list[int] = []
+        self._active_table: QTableWidget | None = None
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -61,16 +65,6 @@ class UserManagementView(QWidget):
         self._edit_office_btn.clicked.connect(self.edit_office_requested)
         action_bar.addWidget(self._edit_office_btn)
 
-        self._edit_btn = QPushButton("Edit Profile")
-        self._edit_btn.setEnabled(False)
-        self._edit_btn.clicked.connect(self._on_edit_clicked)
-        action_bar.addWidget(self._edit_btn)
-
-        self._assign_btn = QPushButton("Assign Role")
-        self._assign_btn.setEnabled(False)
-        self._assign_btn.clicked.connect(self._on_assign_clicked)
-        action_bar.addWidget(self._assign_btn)
-
         self._approve_btn = QPushButton("Approve Account")
         self._approve_btn.setEnabled(False)
         self._approve_btn.clicked.connect(self._on_approve_clicked)
@@ -81,53 +75,121 @@ class UserManagementView(QWidget):
         action_bar.addWidget(self._count_label)
         root.addLayout(action_bar)
 
-        self._table = QTableWidget(0, 8)
-        self._table.setHorizontalHeaderLabels(
+        self._pending_label = QLabel("Need Approval (0)")
+        self._pending_label.setStyleSheet("font-weight: bold;")
+        root.addWidget(self._pending_label)
+
+        self._pending_table = self._create_user_table()
+        root.addWidget(self._pending_table)
+
+        self._approved_label = QLabel("Approved Accounts (0)")
+        self._approved_label.setStyleSheet("font-weight: bold;")
+        root.addWidget(self._approved_label)
+
+        approved_action_bar = QHBoxLayout()
+        approved_action_bar.setSpacing(8)
+        self._edit_btn = QPushButton("Edit Profile")
+        self._edit_btn.setEnabled(False)
+        self._edit_btn.clicked.connect(self._on_edit_clicked)
+        approved_action_bar.addWidget(self._edit_btn)
+
+        self._assign_btn = QPushButton("Assign Role")
+        self._assign_btn.setEnabled(False)
+        self._assign_btn.clicked.connect(self._on_assign_clicked)
+        approved_action_bar.addWidget(self._assign_btn)
+
+        self._delete_btn = QPushButton("Delete Account")
+        self._delete_btn.setEnabled(False)
+        self._delete_btn.clicked.connect(self._on_delete_clicked)
+        approved_action_bar.addWidget(self._delete_btn)
+
+        self._issue_temp_password_btn = QPushButton("Issue Temporary Password")
+        self._issue_temp_password_btn.setEnabled(False)
+        self._issue_temp_password_btn.clicked.connect(self._on_issue_temp_password_clicked)
+        approved_action_bar.addWidget(self._issue_temp_password_btn)
+
+        approved_action_bar.addStretch(1)
+        root.addLayout(approved_action_bar)
+
+        self._approved_table = self._create_user_table()
+        root.addWidget(self._approved_table)
+
+    def _create_user_table(self) -> QTableWidget:
+        table = QTableWidget(0, 11)
+        table.setHorizontalHeaderLabels(
             [
                 "Username",
                 "Name",
-                "Email",
+                "Business Email",
+                "Personal Email",
                 "Phone",
                 "Office",
                 "Current Role",
+                "Reset Status",
+                "Reset Requested",
                 "Employment",
                 "Account",
             ]
         )
-        self._table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
-        self._table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
-        self._table.itemSelectionChanged.connect(self._on_selection_changed)
-        root.addWidget(self._table)
+        table.setSelectionBehavior(QTableWidget.SelectionBehavior.SelectRows)
+        table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        table.itemSelectionChanged.connect(lambda table=table: self._on_table_selection_changed(table))
+        return table
 
     def load_users(self, rows: list[ManagedUserRow]) -> None:
-        self._account_ids = []
-        self._table.setRowCount(len(rows))
+        pending_rows = [row for row in rows if row.needs_approval]
+        approved_rows = [row for row in rows if row.is_approved]
+
+        self._load_table(self._pending_table, pending_rows, self._pending_account_ids)
+        self._load_table(self._approved_table, approved_rows, self._approved_account_ids)
+
+        self._pending_label.setText(f"Need Approval ({len(pending_rows)})")
+        self._approved_label.setText(f"Approved Accounts ({len(approved_rows)})")
+        count = len(rows)
+        self._count_label.setText(
+            f"{count} user{'s' if count != 1 else ''} total"
+        )
+        self._active_table = None
+        self._on_selection_changed()
+
+    def _load_table(
+        self,
+        table: QTableWidget,
+        rows: list[ManagedUserRow],
+        account_ids: list[int],
+    ) -> None:
+        account_ids.clear()
+        table.clearSelection()
+        table.setCurrentCell(-1, -1)
+        table.setRowCount(len(rows))
         for row_index, row in enumerate(rows):
-            self._account_ids.append(row.account_id)
+            account_ids.append(row.account_id)
             values = [
                 row.username,
                 row.full_name,
-                row.email,
+                row.business_email_label,
+                row.personal_email_label,
                 row.phone or "—",
                 row.office_label,
                 row.role_name or (row.role_code or "—"),
+                row.password_reset_status_label,
+                row.password_reset_requested_at_label,
                 row.employment_status,
                 row.account_status,
             ]
             for col_index, value in enumerate(values):
                 item = QTableWidgetItem(value)
                 item.setTextAlignment(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-                self._table.setItem(row_index, col_index, item)
-
-        count = len(rows)
-        self._count_label.setText(f"{count} user{'s' if count != 1 else ''}")
-        self._on_selection_changed()
+                table.setItem(row_index, col_index, item)
 
     def selected_account_id(self) -> int | None:
-        row = self._table.currentRow()
-        if row < 0 or row >= len(self._account_ids):
+        if self._active_table is None:
             return None
-        return self._account_ids[row]
+        row = self._active_table.currentRow()
+        account_ids = self._account_ids_for_table(self._active_table)
+        if row < 0 or row >= len(account_ids):
+            return None
+        return account_ids[row]
 
     def set_edit_office_enabled(self, enabled: bool) -> None:
         self._edit_office_btn.setEnabled(enabled)
@@ -136,7 +198,29 @@ class UserManagementView(QWidget):
         selected = self.selected_account_id() is not None
         self._edit_btn.setEnabled(selected)
         self._assign_btn.setEnabled(selected)
-        self._approve_btn.setEnabled(selected and self._selected_account_status() != "ACTIVE")
+        self._delete_btn.setEnabled(selected)
+        self._approve_btn.setEnabled(
+            selected
+            and self._active_table is self._pending_table
+            and self._selected_account_status() != "ACTIVE"
+        )
+        self._issue_temp_password_btn.setEnabled(selected and self._selected_reset_status() == "PENDING")
+
+    def _on_table_selection_changed(self, table: QTableWidget) -> None:
+        if table.selectedItems():
+            other_table = self._approved_table if table is self._pending_table else self._pending_table
+            other_table.blockSignals(True)
+            other_table.clearSelection()
+            other_table.setCurrentCell(-1, -1)
+            other_table.blockSignals(False)
+            self._active_table = table
+        elif self._active_table is table:
+            self._active_table = None
+            if self._pending_table.selectedItems():
+                self._active_table = self._pending_table
+            elif self._approved_table.selectedItems():
+                self._active_table = self._approved_table
+        self._on_selection_changed()
 
     def _on_edit_clicked(self) -> None:
         account_id = self.selected_account_id()
@@ -148,19 +232,47 @@ class UserManagementView(QWidget):
         if account_id is not None:
             self.assign_role_requested.emit(account_id)
 
+    def _on_delete_clicked(self) -> None:
+        account_id = self.selected_account_id()
+        if account_id is not None:
+            self.delete_requested.emit(account_id)
+
     def _on_approve_clicked(self) -> None:
         account_id = self.selected_account_id()
         if account_id is not None:
             self.approve_requested.emit(account_id)
 
+    def _on_issue_temp_password_clicked(self) -> None:
+        account_id = self.selected_account_id()
+        if account_id is not None:
+            self.issue_temporary_password_requested.emit(account_id)
+
     def _selected_account_status(self) -> str | None:
-        row = self._table.currentRow()
+        if self._active_table is None:
+            return None
+        row = self._active_table.currentRow()
         if row < 0:
             return None
-        item = self._table.item(row, 7)
+        item = self._active_table.item(row, 10)
         if item is None:
             return None
         return item.text().strip().upper()
+
+    def _selected_reset_status(self) -> str | None:
+        if self._active_table is None:
+            return None
+        row = self._active_table.currentRow()
+        if row < 0:
+            return None
+        item = self._active_table.item(row, 7)
+        if item is None:
+            return None
+        return item.text().strip().upper()
+
+    def _account_ids_for_table(self, table: QTableWidget) -> list[int]:
+        if table is self._pending_table:
+            return self._pending_account_ids
+        return self._approved_account_ids
 
 
 class UserProfileEditDialog(QDialog):
@@ -189,8 +301,13 @@ class UserProfileEditDialog(QDialog):
         self._last_name_input = QLineEdit(self._user.last_name)
         form.addRow("Last Name *", self._last_name_input)
 
-        self._email_input = QLineEdit(self._user.email)
-        form.addRow("Email *", self._email_input)
+        business_email_label = QLabel(self._user.business_email_label)
+        business_email_label.setWordWrap(True)
+        form.addRow("Business Email", business_email_label)
+
+        self._personal_email_input = QLineEdit(self._user.personal_email or "")
+        self._personal_email_input.setPlaceholderText("Optional personal email")
+        form.addRow("Personal Email", self._personal_email_input)
 
         self._phone_input = QLineEdit(self._user.phone or "")
         form.addRow("Phone", self._phone_input)
@@ -225,9 +342,6 @@ class UserProfileEditDialog(QDialog):
         if not self._last_name_input.text().strip():
             self._last_name_input.setFocus()
             return
-        if not self._email_input.text().strip():
-            self._email_input.setFocus()
-            return
         self.accept()
 
     def get_data(self) -> UserProfileUpdateData:
@@ -235,7 +349,7 @@ class UserProfileEditDialog(QDialog):
             account_id=self._user.account_id,
             first_name=self._first_name_input.text().strip(),
             last_name=self._last_name_input.text().strip(),
-            email=self._email_input.text().strip(),
+            personal_email=self._personal_email_input.text().strip() or None,
             phone=self._phone_input.text().strip() or None,
             employment_status=str(self._employment_combo.currentData()),
             office_id=int(self._office_combo.currentData()),

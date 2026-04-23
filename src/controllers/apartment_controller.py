@@ -5,6 +5,7 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from src.core.exceptions import NotFoundError, OperationNotAllowedError
 from src.core.session_state import SessionUser
 from src.services.apartment_service import ApartmentService
+from src.views.apartment.apartment_detail_view import ApartmentDetailView
 from src.views.apartment.apartment_form_view import ApartmentFormView
 from src.views.apartment.apartment_list_view import ApartmentListView
 
@@ -30,6 +31,7 @@ class ApartmentController:
 
     def _connect_signals(self) -> None:
         self._view.add_requested.connect(self._on_add)
+        self._view.view_requested.connect(self._on_view)
         self._view.edit_requested.connect(self._on_edit)
         self._view.delete_requested.connect(self._on_delete)
         self._view.filter_changed.connect(self._on_filter)
@@ -82,6 +84,23 @@ class ApartmentController:
                 self._refresh()
             except Exception as exc:
                 QMessageBox.critical(self._view, "Error", str(exc))
+
+    def _on_view(self, apartment_id: int) -> None:
+        try:
+            apartment = self._service.get_detail_by_id(
+                apartment_id,
+                user_role=self._user.role,
+                user_office_id=self._user.office_id,
+            )
+        except NotFoundError as exc:
+            QMessageBox.warning(self._view, "Not Found", str(exc))
+            return
+        except OperationNotAllowedError as exc:
+            QMessageBox.warning(self._view, "Access Denied", str(exc))
+            return
+
+        dialog = ApartmentDetailView(apartment=apartment, parent=self._view)
+        dialog.exec()
 
     def _on_edit(self, apartment_id: int) -> None:
         if not self._service.can_edit_or_delete_apartments(self._user.role):

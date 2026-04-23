@@ -7,6 +7,7 @@ from src.core.exceptions import OperationNotAllowedError
 from src.core.exceptions import ValidationError
 from src.core.session_state import SessionUser
 from src.services.user_service import UserService
+from src.services.audit_service import AuditService  # Added Audit Service!
 from src.views.user_management_view import OfficeEditDialog
 from src.views.user_management_view import OfficeCreateDialog
 from src.views.user_management_view import UserManagementView
@@ -31,7 +32,9 @@ class UserManagementController:
         self._view.edit_office_requested.connect(self._on_edit_office)
         self._view.edit_requested.connect(self._on_edit_profile)
         self._view.assign_role_requested.connect(self._on_assign_role)
+        self._view.delete_requested.connect(self._on_delete_account)
         self._view.approve_requested.connect(self._on_approve_account)
+        self._view.issue_temporary_password_requested.connect(self._on_issue_temporary_password)
 
     def _refresh(self) -> None:
         try:
@@ -110,13 +113,19 @@ class UserManagementController:
         selected_index = labels.index(selected_label)
         selected_role_code = role_options[selected_index].code
         try:
-            self._service.assign_role(
+            business_email = self._service.assign_role(
                 actor_role=self._user.role,
                 account_id=account_id,
                 role_code=selected_role_code,
                 actor_office_id=self._user.office_id,
             )
             self._refresh()
+            QMessageBox.information(
+                self._view,
+                "Role Assigned",
+                f"The role was assigned successfully.\n\nBusiness email: {business_email}",
+            )
+            AuditService.log_action("ASSIGN_ROLE", "account", account_id, f"Assigned role {selected_role_code}")
         except (NotFoundError, OperationNotAllowedError, ValidationError) as exc:
             QMessageBox.warning(self._view, "Cannot Assign Role", str(exc))
         except Exception as exc:
@@ -139,8 +148,32 @@ class UserManagementController:
                 actor_office_id=self._user.office_id,
             )
             self._refresh()
+            # AUDIT LOG HOOK:
+            AuditService.log_action("APPROVE_ACCOUNT", "account", account_id, "Approved user account")
         except (NotFoundError, OperationNotAllowedError, ValidationError) as exc:
             QMessageBox.warning(self._view, "Cannot Approve Account", str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self._view, "Error", str(exc))
+
+    def _on_delete_account(self, account_id: int) -> None:
+        confirm = QMessageBox.question(
+            self._view,
+            "Delete Account",
+            "Delete this account permanently? This action cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            self._service.delete_account(
+                actor_role=self._user.role,
+                account_id=account_id,
+                actor_office_id=self._user.office_id,
+            )
+            self._refresh()
+        except (NotFoundError, OperationNotAllowedError, ValidationError) as exc:
+            QMessageBox.warning(self._view, "Cannot Delete Account", str(exc))
         except Exception as exc:
             QMessageBox.critical(self._view, "Error", str(exc))
 
@@ -179,5 +212,34 @@ class UserManagementController:
             self._refresh()
         except (NotFoundError, OperationNotAllowedError, ValidationError) as exc:
             QMessageBox.warning(self._view, "Cannot Update Office", str(exc))
+        except Exception as exc:
+            QMessageBox.critical(self._view, "Error", str(exc))
+
+    def _on_issue_temporary_password(self, account_id: int) -> None:
+        confirm = QMessageBox.question(
+            self._view,
+            "Issue Temporary Password",
+            "Issue a new temporary password for this user?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+
+        try:
+            temporary_password = self._service.issue_temporary_password(
+                actor_role=self._user.role,
+                account_id=account_id,
+                actor_office_id=self._user.office_id,
+            )
+            self._refresh()
+            QMessageBox.information(
+                self._view,
+                "Temporary Password Issued",
+                "Share this temporary password with the user now:\n\n"
+                f"{temporary_password}\n\n"
+                "Ask them to change it immediately after signing in.",
+            )
+        except (NotFoundError, OperationNotAllowedError, ValidationError) as exc:
+            QMessageBox.warning(self._view, "Cannot Issue Temporary Password", str(exc))
         except Exception as exc:
             QMessageBox.critical(self._view, "Error", str(exc))

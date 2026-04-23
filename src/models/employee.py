@@ -9,9 +9,10 @@ class Employee:
         employee_id: int,
         first_name: str,
         last_name: str,
-        email: str,
+        personal_email: str | None,
+        business_email: str | None,
         phone: str | None,
-        ni_cipher: str | None,
+        ni_cipher: bytes | None,
         employment_status: str,
         dob: date | None,
         hired_at: date,
@@ -21,7 +22,8 @@ class Employee:
         self._employee_id = employee_id
         self._first_name = first_name
         self._last_name = last_name
-        self._email = email
+        self._personal_email = personal_email
+        self._business_email = business_email
         self._phone = phone
         self._ni_cipher = ni_cipher
         self._employment_status = employment_status
@@ -49,7 +51,8 @@ class Employee:
             "employee_id": self._employee_id,
             "first_name": self._first_name,
             "last_name": self._last_name,
-            "email": self._email,
+            "personal_email": self._personal_email,
+            "business_email": self._business_email,
             "phone": self._phone,
             "employment_status": self._employment_status,
             "dob": self._dob,

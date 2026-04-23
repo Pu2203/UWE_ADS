@@ -105,6 +105,11 @@ class MainWindow(QMainWindow):
         self._content_stack.setCurrentWidget(self._screen_widgets[screen])
 
     def _create_screen_widget(self, screen: str) -> QWidget:
+        if screen == "Dashboard":
+            from src.controllers.dashboard_controller import DashboardController
+            ctrl = DashboardController(user=self._user)
+            self._controllers["Dashboard"] = ctrl
+            return ctrl.get_view()
         if screen == "User Settings":
             profile = self._auth_service.get_user_settings_profile(self._user.id)
             if profile is None:
@@ -120,6 +125,11 @@ class MainWindow(QMainWindow):
             ctrl = UserManagementController(user=self._user)
             self._controllers["User Management"] = ctrl
             return ctrl.get_view()
+        if screen == "Tenants":
+            from src.controllers.tenant_controller import TenantController
+            ctrl = TenantController(user=self._user)
+            self._controllers["Tenants"] = ctrl
+            return ctrl.get_view()
         if screen == "Apartments":
             from src.controllers.apartment_controller import ApartmentController
             ctrl = ApartmentController(user=self._user)
@@ -134,6 +144,11 @@ class MainWindow(QMainWindow):
             from src.controllers.maintenance_controller import MaintenanceController
             ctrl = MaintenanceController(user=self._user)
             self._controllers["Maintenance"] = ctrl
+            return ctrl.get_view()
+        if screen == "Reports":
+            from src.controllers.report_controller import ReportController
+            ctrl = ReportController(user=self._user)
+            self._controllers["Reports"] = ctrl
             return ctrl.get_view()
         placeholder = QLabel(f"{screen}\n\nComing soon")
         placeholder.setAlignment(Qt.AlignmentFlag.AlignCenter)

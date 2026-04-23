@@ -35,6 +35,19 @@ class ApartmentRepository:
     def __init__(self, session: Session) -> None:
         self._session = session
 
+    def _table_exists(self, table_name: str) -> bool:
+        row = self._session.execute(
+            text(
+                "SELECT COUNT(*) AS total "
+                "FROM information_schema.tables "
+                "WHERE table_schema = DATABASE() AND table_name = :table_name"
+            ),
+            {"table_name": table_name},
+        ).first()
+        if row is None:
+            return False
+        return bool(int(row.total or 0))
+
     def list_apartment_types(self) -> list[tuple[int, str]]:
         rows = self._session.execute(
             text("SELECT id, code FROM apartment_type ORDER BY code")
@@ -372,6 +385,63 @@ class ApartmentRepository:
             city=str(r.city),
             apartment_type_code=str(r.apartment_type_code),
         )
+
+    def list_current_occupant_labels(self, apartment_id: int) -> list[str]:
+        if self._table_exists("tenant_profile"):
+            tenant_join = "LEFT JOIN tenant_profile tp ON tp.tenant_id = occ.tenant_id "
+            label_expr = (
+                "CONCAT(COALESCE(tp.first_name, 'Tenant'), ' ', "
+                "COALESCE(tp.last_name, ''), ' (#', occ.tenant_id, ')')"
+            )
+        elif self._table_exists("tenant_info"):
+            tenant_join = "LEFT JOIN tenant_info ti ON ti.tenant_id = occ.tenant_id "
+            label_expr = (
+                "CONCAT(COALESCE(ti.first_name, 'Tenant'), ' ', "
+                "COALESCE(ti.last_name, ''), ' (#', occ.tenant_id, ')')"
+            )
+        else:
+            tenant_join = ""
+            label_expr = "CONCAT('Tenant (#', occ.tenant_id, ')')"
+
+        rows = self._session.execute(
+            text(
+                "SELECT DISTINCT occ.tenant_id, "
+                f"{label_expr} AS label "
+                "FROM ("
+                "SELECT ltx.tenant_id "
+                "FROM lease_agreement la "
+                "JOIN lease_tenant ltx ON ltx.lease_id = la.id "
+                "WHERE la.apartment_id = :apartment_id "
+                "AND la.lease_status IN ('ACTIVE', 'PENDING') "
+                "UNION "
+                "SELECT la.tenant_id "
+                "FROM lease_agreement la "
+                "WHERE la.apartment_id = :apartment_id "
+                "AND la.lease_status IN ('ACTIVE', 'PENDING') "
+                "AND NOT EXISTS (SELECT 1 FROM lease_tenant ltx2 WHERE ltx2.lease_id = la.id)"
+                ") occ "
+                f"{tenant_join}"
+                "ORDER BY label"
+            ),
+            {"apartment_id": apartment_id},
+        ).all()
+        return [str(row.label).strip() for row in rows if row.label is not None]
+
+    def get_maintenance_request_counts(self, apartment_id: int) -> tuple[int, int]:
+        row = self._session.execute(
+            text(
+                "SELECT COUNT(*) AS total_requests, "
+                "COALESCE(SUM(CASE "
+                "WHEN request_status IN ('NEW', 'SCHEDULED', 'IN_PROGRESS') THEN 1 "
+                "ELSE 0 END), 0) AS open_requests "
+                "FROM maintenance_request "
+                "WHERE apartment_id = :apartment_id"
+            ),
+            {"apartment_id": apartment_id},
+        ).first()
+        if row is None:
+            return 0, 0
+        return int(row.total_requests or 0), int(row.open_requests or 0)
 
     def create(
         self,

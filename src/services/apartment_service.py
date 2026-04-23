@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from decimal import Decimal
 
 from src.core.enums import ApartmentStatus
@@ -28,6 +28,12 @@ class ApartmentData:
     max_tenants: int = 1
     description: str | None = None
     is_student_only: bool = False
+    city_name: str = ""
+    active_tenants: int = 0
+    available_tenants: int = 1
+    occupant_labels: list[str] = field(default_factory=list)
+    total_maintenance_requests: int = 0
+    open_maintenance_requests: int = 0
 
     @property
     def apartment_num(self) -> str:
@@ -97,6 +103,7 @@ class ApartmentRow:
 
     def is_available(self) -> bool:
         return self.status == "AVAILABLE"
+
 
 class ApartmentService:
     ALLOWED_GLOBAL_SETTING_ROLES = {"admin", "manager"}
@@ -239,6 +246,7 @@ class ApartmentService:
                 building_name=a.building_name,
                 address_line=a.line1,
                 city_id=city_id,
+                city_name=a.city,
                 apartment_type=a.apartment_type_code,
                 bedrooms=a.bedrooms,
                 bathrooms=a.bathrooms,
@@ -248,10 +256,67 @@ class ApartmentService:
                 council_tax_band=a.council_tax_band,
                 square_feet=int(a.square_feet or 0),
                 max_tenants=a.max_tenants,
+                active_tenants=int(getattr(a, "active_tenants", 0) or 0),
+                available_tenants=max(
+                    0,
+                    int(a.max_tenants) - int(getattr(a, "active_tenants", 0) or 0),
+                ),
                 monthly_rent=Decimal(str(a.monthly_rent)),
                 status=a.occupancy_status,
                 description=a.description,
                 is_student_only=bool(getattr(a, "is_student_only", False)),
+            )
+
+    def get_detail_by_id(
+        self,
+        apartment_id: int,
+        user_role: str | None = None,
+        user_office_id: int | None = None,
+    ) -> ApartmentData:
+        scope_office_id = self._resolve_scope_office_id(user_role, user_office_id)
+        with get_session() as session:
+            repo = ApartmentRepository(session)
+            a = repo.get_by_id(apartment_id)
+            if a is None:
+                raise NotFoundError(f"Apartment {apartment_id} not found")
+            if scope_office_id is not None:
+                apartment_office_id = repo.get_office_id_for_apartment(apartment_id)
+                if apartment_office_id != scope_office_id:
+                    raise OperationNotAllowedError(
+                        "You can only access apartments in your assigned office."
+                    )
+
+            cities = repo.list_cities()
+            city_id = next((c_id for c_id, c_name in cities if c_name == a.city), cities[0][0] if cities else 0)
+            active_tenants = int(getattr(a, "active_tenants", 0) or 0)
+            total_maintenance_requests, open_maintenance_requests = repo.get_maintenance_request_counts(
+                apartment_id
+            )
+
+            return ApartmentData(
+                unit_number=a.apartment_number,
+                building_name=a.building_name,
+                address_line=a.line1,
+                city_id=city_id,
+                city_name=a.city,
+                apartment_type=a.apartment_type_code,
+                bedrooms=a.bedrooms,
+                bathrooms=a.bathrooms,
+                floor=a.floor,
+                furnishing_type=a.furnishing_type,
+                parking_type=a.parking_type,
+                council_tax_band=a.council_tax_band,
+                square_feet=int(a.square_feet or 0),
+                max_tenants=a.max_tenants,
+                active_tenants=active_tenants,
+                available_tenants=max(0, int(a.max_tenants) - active_tenants),
+                monthly_rent=Decimal(str(a.monthly_rent)),
+                status=a.occupancy_status,
+                description=a.description,
+                is_student_only=bool(getattr(a, "is_student_only", False)),
+                occupant_labels=repo.list_current_occupant_labels(apartment_id),
+                total_maintenance_requests=total_maintenance_requests,
+                open_maintenance_requests=open_maintenance_requests,
             )
 
     def get_cities(

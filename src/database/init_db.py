@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 from sqlalchemy import text
 from sqlalchemy.engine import make_url
@@ -103,6 +104,14 @@ MANAGER_ACCOUNT_SEEDS = [
     },
 ]
 
+ROLE_EMAIL_PREFIXES = {
+    "ADMIN": "admin",
+    "MANAGER": "manager",
+    "FRONT_DESK": "frontdesk",
+    "FINANCE": "finance",
+    "MAINTENANCE": "maintenance",
+}
+
 
 def ensure_database_exists() -> None:
     config = load_config()
@@ -182,6 +191,152 @@ def _apply_schema() -> None:
                     "ALTER TABLE apartment "
                     "ADD COLUMN is_student_only BOOLEAN NOT NULL DEFAULT FALSE "
                     "AFTER max_tenants"
+                )
+            )
+
+        has_personal_email_column = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'employee' "
+                    "AND column_name = 'personal_email'"
+                )
+            ).scalar_one()
+        )
+        if not has_personal_email_column:
+            connection.execute(
+                text(
+                    "ALTER TABLE employee "
+                    "ADD COLUMN personal_email VARCHAR(150) NULL AFTER last_name"
+                )
+            )
+
+        has_business_email_column = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'employee' "
+                    "AND column_name = 'business_email'"
+                )
+            ).scalar_one()
+        )
+        if not has_business_email_column:
+            connection.execute(
+                text(
+                    "ALTER TABLE employee "
+                    "ADD COLUMN business_email VARCHAR(150) NULL AFTER personal_email"
+                )
+            )
+
+        has_ni_cipher_column = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'employee' "
+                    "AND column_name = 'ni_cipher'"
+                )
+            ).scalar_one()
+        )
+        if not has_ni_cipher_column:
+            connection.execute(
+                text(
+                    "ALTER TABLE employee "
+                    "ADD COLUMN ni_cipher VARBINARY(255) NULL AFTER phone"
+                )
+            )
+
+        has_ni_hash_column = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'employee' "
+                    "AND column_name = 'ni_hash'"
+                )
+            ).scalar_one()
+        )
+        if not has_ni_hash_column:
+            connection.execute(
+                text(
+                    "ALTER TABLE employee "
+                    "ADD COLUMN ni_hash BINARY(32) NULL AFTER ni_cipher"
+                )
+            )
+
+        has_legacy_email_column = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.columns "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'employee' "
+                    "AND column_name = 'email'"
+                )
+            ).scalar_one()
+        )
+        if has_legacy_email_column:
+            connection.execute(
+                text(
+                    "UPDATE employee "
+                    "SET personal_email = email "
+                    "WHERE personal_email IS NULL "
+                    "AND email IS NOT NULL"
+                )
+            )
+
+        has_personal_email_index = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.statistics "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'employee' "
+                    "AND index_name = 'uq_employee_personal_email'"
+                )
+            ).scalar_one()
+        )
+        if not has_personal_email_index:
+            connection.execute(
+                text(
+                    "ALTER TABLE employee "
+                    "ADD UNIQUE KEY uq_employee_personal_email (personal_email)"
+                )
+            )
+
+        has_business_email_index = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.statistics "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'employee' "
+                    "AND index_name = 'uq_employee_business_email'"
+                )
+            ).scalar_one()
+        )
+        if not has_business_email_index:
+            connection.execute(
+                text(
+                    "ALTER TABLE employee "
+                    "ADD UNIQUE KEY uq_employee_business_email (business_email)"
+                )
+            )
+
+        has_ni_hash_index = bool(
+            connection.execute(
+                text(
+                    "SELECT COUNT(*) FROM information_schema.statistics "
+                    "WHERE table_schema = DATABASE() "
+                    "AND table_name = 'employee' "
+                    "AND index_name = 'uq_employee_ni_hash'"
+                )
+            ).scalar_one()
+        )
+        if not has_ni_hash_index:
+            connection.execute(
+                text(
+                    "ALTER TABLE employee "
+                    "ADD UNIQUE KEY uq_employee_ni_hash (ni_hash)"
                 )
             )
 
@@ -290,6 +445,7 @@ def seed_data() -> None:
         )
 
         office_ids_by_name: dict[str, int] = {}
+        office_cities_by_name = {seed["name"]: seed["city"] for seed in OFFICE_SEEDS}
         for office_seed in OFFICE_SEEDS:
             session.execute(
                 text(
@@ -440,8 +596,8 @@ def seed_data() -> None:
         session.execute(
             text(
                 "INSERT INTO employee "
-                "(office_id, employee_code, first_name, last_name, email, phone, job_title, employment_status, hired_at) "
-                "SELECT :office_id, :employee_code, :first_name, :last_name, :email, :phone, :job_title, 'ACTIVE', CURRENT_DATE "
+                "(office_id, employee_code, first_name, last_name, personal_email, business_email, phone, job_title, employment_status, hired_at) "
+                "SELECT :office_id, :employee_code, :first_name, :last_name, :personal_email, :business_email, :phone, :job_title, 'ACTIVE', CURRENT_DATE "
                 "WHERE NOT EXISTS (SELECT 1 FROM employee WHERE employee_code = :employee_code)"
             ),
             {
@@ -449,7 +605,8 @@ def seed_data() -> None:
                 "employee_code": "EMP-ADMIN-001",
                 "first_name": "System",
                 "last_name": "Admin",
-                "email": "admin@paragon.local",
+                "personal_email": "admin@paragon.local",
+                "business_email": "admin1.admin@paragonBristol.com",
                 "phone": "+44 117 000 1111",
                 "job_title": "Administrator",
             },
@@ -492,7 +649,7 @@ def seed_data() -> None:
         )
 
         manager_password_hash = hash_password("Manager@123")
-        for manager_seed in MANAGER_ACCOUNT_SEEDS:
+        for index, manager_seed in enumerate(MANAGER_ACCOUNT_SEEDS, start=1):
             manager_office_id = office_ids_by_name.get(manager_seed["office_name"])
             if manager_office_id is None:
                 continue
@@ -517,8 +674,8 @@ def seed_data() -> None:
             session.execute(
                 text(
                     "INSERT INTO employee "
-                    "(office_id, employee_code, first_name, last_name, email, phone, job_title, employment_status, hired_at) "
-                    "SELECT :office_id, :employee_code, :first_name, :last_name, :email, :phone, :job_title, 'ACTIVE', CURRENT_DATE "
+                    "(office_id, employee_code, first_name, last_name, personal_email, business_email, phone, job_title, employment_status, hired_at) "
+                    "SELECT :office_id, :employee_code, :first_name, :last_name, :personal_email, :business_email, :phone, :job_title, 'ACTIVE', CURRENT_DATE "
                     "WHERE NOT EXISTS (SELECT 1 FROM employee WHERE employee_code = :employee_code)"
                 ),
                 {
@@ -526,7 +683,11 @@ def seed_data() -> None:
                     "employee_code": manager_seed["employee_code"],
                     "first_name": manager_seed["first_name"],
                     "last_name": manager_seed["last_name"],
-                    "email": manager_seed["email"],
+                    "personal_email": manager_seed["email"],
+                    "business_email": (
+                        f"manager{index}.manager@paragon"
+                        f"{_normalize_business_email_city(office_cities_by_name.get(manager_seed['office_name']))}.com"
+                    ),
                     "phone": manager_seed["phone"],
                     "job_title": "Office Manager",
                 },
@@ -563,3 +724,70 @@ def seed_data() -> None:
                     "office_id": int(manager_office_id),
                 },
             )
+
+        _backfill_missing_business_emails(session)
+
+
+def _backfill_missing_business_emails(session: object) -> None:
+    rows = session.execute(
+        text(
+            "SELECT e.id AS employee_id, e.last_name, r.code AS role_code, adr.city AS city_name "
+            "FROM employee e "
+            "JOIN employee_role_assignment era ON era.employee_id = e.id "
+            "JOIN role r ON r.id = era.role_id "
+            "LEFT JOIN office o ON o.id = e.office_id "
+            "LEFT JOIN address adr ON adr.id = o.address_id "
+            "WHERE e.business_email IS NULL "
+            "ORDER BY r.code, e.id"
+        )
+    ).all()
+    for row in rows:
+        business_email = _generate_role_business_email(
+            session=session,
+            role_code=str(row.role_code),
+            last_name=str(row.last_name),
+            city_name=str(row.city_name) if row.city_name is not None else None,
+        )
+        session.execute(
+            text(
+                "UPDATE employee "
+                "SET business_email = :business_email "
+                "WHERE id = :employee_id"
+            ),
+            {"employee_id": int(row.employee_id), "business_email": business_email},
+        )
+
+
+def _generate_role_business_email(
+    session: object,
+    role_code: str,
+    last_name: str,
+    city_name: str | None,
+) -> str:
+    role_prefix = ROLE_EMAIL_PREFIXES.get(role_code.strip().upper(), role_code.strip().lower())
+    normalized_last_name = re.sub(r"[^a-z0-9]+", "", last_name.strip().lower()) or "user"
+    city_token = _normalize_business_email_city(city_name)
+    rows = session.execute(
+        text(
+            "SELECT business_email "
+            "FROM employee "
+            "WHERE business_email IS NOT NULL"
+        )
+    ).all()
+    pattern = re.compile(rf"^{re.escape(role_prefix)}(\d+)\..+@paragon(?:[a-z0-9]+)?\.com$")
+    max_number = 0
+    for row in rows:
+        email = str(row.business_email or "").strip().lower()
+        match = pattern.match(email)
+        if match is None:
+            continue
+        max_number = max(max_number, int(match.group(1)))
+    next_number = max_number + 1
+    return f"{role_prefix}{next_number}.{normalized_last_name}@paragon{city_token}.com"
+
+
+def _normalize_business_email_city(city_name: str | None) -> str:
+    parts = re.findall(r"[A-Za-z0-9]+", (city_name or "").strip())
+    if not parts:
+        return "Office"
+    return "".join(part[:1].upper() + part[1:].lower() for part in parts)

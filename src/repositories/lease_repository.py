@@ -123,6 +123,31 @@ class LeaseRepository:
 		).first()
 		return row is not None
 
+	def tenant_has_active_lease(
+		self,
+		tenant_id: int,
+		exclude_lease_id: int | None = None,
+	) -> bool:
+		query = (
+			"SELECT 1 "
+			"FROM lease_agreement la "
+			"WHERE la.lease_status = 'ACTIVE' "
+			"AND ("
+			"la.tenant_id = :tenant_id "
+			"OR EXISTS ("
+			"SELECT 1 FROM lease_tenant lt "
+			"WHERE lt.lease_id = la.id AND lt.tenant_id = :tenant_id"
+			")"
+			") "
+		)
+		params: dict[str, object] = {"tenant_id": tenant_id}
+		if exclude_lease_id is not None:
+			query += "AND la.id <> :exclude_lease_id "
+			params["exclude_lease_id"] = exclude_lease_id
+		query += "LIMIT 1"
+		row = self._session.execute(text(query), params).first()
+		return row is not None
+
 	def set_available_from(self, lease_id: int, available_from: date | None) -> None:
 		self._session.execute(
 			text("UPDATE lease_agreement SET available_from = :available_from WHERE id = :id"),

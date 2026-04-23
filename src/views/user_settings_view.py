@@ -55,7 +55,8 @@ class UserSettingsView(QWidget):
             ("username", "Username"),
             ("first_name", "First Name"),
             ("last_name", "Last Name"),
-            ("email", "Email"),
+            ("business_email", "Business Email"),
+            ("personal_email", "Personal Email"),
             ("phone", "Phone"),
             ("roles", "Roles"),
             ("dob", "Date of Birth"),
@@ -71,7 +72,8 @@ class UserSettingsView(QWidget):
         self._value_labels["username"].setText(self._value(profile.username))
         self._value_labels["first_name"].setText(self._value(profile.first_name))
         self._value_labels["last_name"].setText(self._value(profile.last_name))
-        self._value_labels["email"].setText(self._value(profile.email))
+        self._value_labels["business_email"].setText(self._value(profile.business_email))
+        self._value_labels["personal_email"].setText(self._value(profile.personal_email))
         self._value_labels["phone"].setText(self._value(profile.phone))
         self._value_labels["roles"].setText(
             self._value(", ".join(profile.roles) if profile.roles else None)
@@ -103,7 +105,8 @@ class UserSettingsDialog(QDialog):
         form.addRow("Username", QLabel(self._value(self._profile.username)))
         form.addRow("First Name", QLabel(self._value(self._profile.first_name)))
         form.addRow("Last Name", QLabel(self._value(self._profile.last_name)))
-        form.addRow("Email", QLabel(self._value(self._profile.email)))
+        form.addRow("Business Email", QLabel(self._value(self._profile.business_email)))
+        form.addRow("Personal Email", QLabel(self._value(self._profile.personal_email)))
         form.addRow("Phone", QLabel(self._value(self._profile.phone)))
         form.addRow("Roles", QLabel(self._value(", ".join(self._profile.roles) if self._profile.roles else None)))
         form.addRow("Date of Birth", QLabel(self._value(str(self._profile.dob) if self._profile.dob else None)))

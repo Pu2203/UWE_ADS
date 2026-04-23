@@ -101,7 +101,8 @@ CREATE TABLE employee (
     employee_code VARCHAR(30) NOT NULL,
     first_name VARCHAR(100) NOT NULL,
     last_name VARCHAR(100) NOT NULL,
-    email VARCHAR(150) NOT NULL,
+    personal_email VARCHAR(150) NULL,
+    business_email VARCHAR(150) NULL,
     phone VARCHAR(30) NULL,
     ni_cipher VARBINARY(255) NULL,
     ni_hash BINARY(32) NULL,
@@ -115,7 +116,8 @@ CREATE TABLE employee (
     CONSTRAINT fk_employee_office
         FOREIGN KEY (office_id) REFERENCES office(id),
     UNIQUE KEY uq_employee_code (employee_code),
-    UNIQUE KEY uq_employee_email (email),
+    UNIQUE KEY uq_employee_personal_email (personal_email),
+    UNIQUE KEY uq_employee_business_email (business_email),
     UNIQUE KEY uq_employee_ni_hash (ni_hash)
 ) ENGINE=InnoDB;
 

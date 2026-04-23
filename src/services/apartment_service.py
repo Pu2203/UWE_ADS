@@ -1,3 +1,5 @@
+"""Author: Quang - 25037726"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field

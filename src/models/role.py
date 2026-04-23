@@ -1,6 +1,5 @@
+"""Author: Quang - 25037726"""
 from __future__ import annotations
-
-
 class Role:
     def __init__(
         self,

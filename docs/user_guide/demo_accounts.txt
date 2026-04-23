@@ -10,6 +10,7 @@ Default Passwords
 Accounts
 1. Role: admin
 	Username: admin
+	Password: Admin@123
 	Email: admin@paragon.local
 	Expected access: all screens
 
@@ -29,6 +30,7 @@ Accounts
 	Expected access: Dashboard, Apartments, Maintenance
 
 5. Role: manager
-	Username: manager
+	Username: manager_bristol
+	password: Manager@123
 	Email: manager@paragon.local
 	Expected access: Dashboard, Tenants, Apartments, Leases, Payments, Maintenance, Complaints, Reports

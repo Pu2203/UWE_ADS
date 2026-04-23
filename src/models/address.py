@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-
-
 class Address:
     def __init__(
         self,
